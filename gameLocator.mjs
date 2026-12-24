@@ -360,3 +360,59 @@ export async function detectGameDir(gameId, configuredDir = '', appRoot = '') {
   }
   return '';
 }
+
+/**
+ * Locate the folder where a game's user configuration INI lives:
+ * - RA1 / RA1R / TS / RA2 / YR -> the game install directory (REDALERT.INI, SUN.INI, RA2.INI, RA2MD.INI, ddraw.ini)
+ * - Generals / Zero Hour -> Documents/Command and Conquer Generals [Zero Hour] Data/ (Windows, macOS, Wine, or Steam Proton compatdata)
+ */
+export async function detectGameConfigDir(gameId, gameInstallDir = '') {
+  if (gameId !== 'generals' && gameId !== 'zh') {
+    return gameInstallDir || '';
+  }
+
+  const folderName =
+    gameId === 'zh'
+      ? 'Command and Conquer Generals Zero Hour Data'
+      : 'Command and Conquer Generals Data';
+  const appId = gameId === 'zh' ? '2732960' : '2229870';
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, 'Documents', folderName),
+    path.join(home, 'OneDrive', 'Documents', folderName),
+    path.join(home, 'My Documents', folderName),
+  ];
+
+  // Check Steam Proton compatdata prefixes across all Steam libraries on Linux/Steam Deck
+  const steamRoots = await discoverSteamLibraryRoots();
+  for (const root of steamRoots) {
+    candidates.push(
+      path.join(root, 'steamapps', 'compatdata', appId, 'pfx', 'drive_c', 'users', 'steamuser', 'Documents', folderName),
+      path.join(root, 'steamapps', 'compatdata', appId, 'pfx', 'drive_c', 'users', 'steamuser', 'My Documents', folderName)
+    );
+  }
+
+  // Also check Wine default prefix
+  candidates.push(
+    path.join(home, '.wine', 'drive_c', 'users', os.userInfo().username || 'steamuser', 'Documents', folderName)
+  );
+
+  // Prefer an existing folder containing Options.ini, then any existing folder
+  for (const dir of candidates) {
+    try {
+      const entries = await fs.readdir(dir);
+      if (entries.some((e) => e.toLowerCase() === 'options.ini')) return dir;
+    } catch {
+      // not found
+    }
+  }
+  for (const dir of candidates) {
+    try {
+      const st = await fs.stat(dir);
+      if (st.isDirectory()) return dir;
+    } catch {
+      // not found
+    }
+  }
+  return '';
+}

@@ -4,9 +4,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MixAssetStore } from './mixEngine.mjs';
 import { BigAssetStore, parseCsf } from './bigEngine.mjs';
-import { detectGameDir } from './gameLocator.mjs';
+import { detectGameDir, detectGameConfigDir } from './gameLocator.mjs';
 import { extractGameOriginals, autoExtractAll } from './extract-originals.mjs';
 import { parseIni, getValue } from './public/js/iniEngine.js';
+import { GAME_CONFIG_DEFS } from './public/js/gameConfigCatalog.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -653,6 +654,184 @@ export function createServer({
           'Cache-Control': 'public, max-age=3600',
         });
         return res.end(png);
+      }
+
+      // --- Game Configuration INIs (REDALERT.INI, SUN.INI, RA2.INI, RA2MD.INI, ddraw.ini, Options.ini) ---
+      const cfgListMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/configs$/);
+      if (cfgListMatch && req.method === 'GET') {
+        const [, gameId] = cfgListMatch;
+        const defs = GAME_CONFIG_DEFS[gameId];
+        if (!defs) return sendJson(res, 404, { error: 'Unknown game profile' });
+
+        const st = getAssetStatus(gameId);
+        const rawGameDir =
+          getGameDef(gameId)?.engine === 'sage'
+            ? bigStore.getStatus(gameId).dir
+            : mixStore.getStatus(gameId).dir;
+        const customDir = urlObj.searchParams.get('dir')?.trim() || '';
+        const detectedDir = customDir || (await detectGameConfigDir(gameId, rawGameDir));
+
+        const items = [];
+        for (const cfg of defs) {
+          let exists = false;
+          let hasBackup = false;
+          let actualName = cfg.file;
+          let content = cfg.template;
+
+          if (detectedDir) {
+            try {
+              const entries = await fs.readdir(detectedDir);
+              const match = entries.find((e) => e.toLowerCase() === cfg.file.toLowerCase());
+              if (match) {
+                actualName = match;
+                const full = path.join(detectedDir, match);
+                content = (await fs.readFile(full)).toString('latin1');
+                exists = true;
+              }
+              const bakMatch = entries.find((e) => e.toLowerCase() === `${actualName}.bak`.toLowerCase());
+              hasBackup = Boolean(bakMatch);
+            } catch {
+              // directory missing or unreadable -> serve clean template
+            }
+          }
+
+          items.push({
+            id: cfg.id,
+            file: actualName,
+            canonicalFile: cfg.file,
+            label: cfg.label,
+            subtitle: cfg.subtitle,
+            format: cfg.format,
+            exists,
+            hasBackup,
+            isTemplate: !exists,
+            targetDir: sanitizeDisplayPaths
+              ? detectedDir
+                ? `<GameFolder>/${path.basename(detectedDir)}`
+                : ''
+              : detectedDir,
+            content,
+          });
+        }
+        return sendJson(res, 200, {
+          gameId,
+          detectedDir: sanitizeDisplayPaths
+            ? detectedDir
+              ? `<GameFolder>/${path.basename(detectedDir)}`
+              : ''
+            : detectedDir,
+          configs: items,
+        });
+      }
+
+      const cfgRestoreMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/configs\/([^/]+)\/restore-backup$/);
+      if (cfgRestoreMatch && req.method === 'POST') {
+        const [, gameId, cfgId] = cfgRestoreMatch;
+        const defs = GAME_CONFIG_DEFS[gameId];
+        const cfg = defs?.find((d) => d.id === cfgId || d.file.toLowerCase() === cfgId.toLowerCase());
+        if (!cfg) return sendJson(res, 404, { error: 'Unsupported config file' });
+
+        const rawBody = await readRequestBody(req);
+        const payload = rawBody ? JSON.parse(rawBody) : {};
+        const rawGameDir =
+          getGameDef(gameId)?.engine === 'sage'
+            ? bigStore.getStatus(gameId).dir
+            : mixStore.getStatus(gameId).dir;
+        const targetDir = (payload.targetDir || '').trim() || (await detectGameConfigDir(gameId, rawGameDir));
+        if (!targetDir) return sendJson(res, 400, { error: 'No target directory configured.' });
+
+        const absDir = path.resolve(targetDir);
+        for (const origDir of originalResolvedList) {
+          if (absDir === origDir || absDir.startsWith(origDir + path.sep)) {
+            return sendJson(res, 403, { error: 'Write rejected: originals directory is strictly read-only.' });
+          }
+        }
+        const entries = await fs.readdir(absDir);
+        const actualName = entries.find((e) => e.toLowerCase() === cfg.file.toLowerCase()) || cfg.file;
+        const bakName = entries.find((e) => e.toLowerCase() === `${actualName}.bak`.toLowerCase());
+        if (!bakName) return sendJson(res, 404, { error: 'No .bak backup file found.' });
+
+        const bakContent = await fs.readFile(path.join(absDir, bakName));
+        await fs.writeFile(path.join(absDir, actualName), bakContent);
+        return sendJson(res, 200, { ok: true, file: actualName, content: bakContent.toString('latin1') });
+      }
+
+      const cfgSaveMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/configs\/([^/]+)$/);
+      if (cfgSaveMatch && req.method === 'POST') {
+        const [, gameId, cfgId] = cfgSaveMatch;
+        const defs = GAME_CONFIG_DEFS[gameId];
+        const cfg = defs?.find((d) => d.id === cfgId || d.file.toLowerCase() === cfgId.toLowerCase());
+        if (!cfg) return sendJson(res, 404, { error: 'Unsupported config file (only allowlisted game config INIs may be saved).' });
+
+        const rawBody = await readRequestBody(req);
+        const payload = JSON.parse(rawBody);
+        if (typeof payload?.content !== 'string') {
+          return sendJson(res, 400, { error: 'Missing config content string.' });
+        }
+
+        const mode = payload.mode === 'mod' ? 'mod' : 'game';
+        if (mode === 'mod') {
+          const modName = (payload.modName || `${gameId}-config`).trim();
+          if (!isSafeModName(modName)) return sendJson(res, 400, { error: 'Invalid mod name.' });
+          const modDir = assertSafeModPath(path.join(resolvedModsDir, gameId, modName));
+          await fs.mkdir(modDir, { recursive: true });
+          const outFile = path.join(modDir, cfg.file);
+          await fs.writeFile(outFile, Buffer.from(payload.content, 'latin1'));
+          return sendJson(res, 200, {
+            ok: true,
+            mode: 'mod',
+            file: cfg.file,
+            outputPath: sanitizeDisplayPaths ? `mods/${gameId}/${modName}/${cfg.file}` : outFile,
+          });
+        }
+
+        const rawGameDir =
+          getGameDef(gameId)?.engine === 'sage'
+            ? bigStore.getStatus(gameId).dir
+            : mixStore.getStatus(gameId).dir;
+        const targetDir = (payload.targetDir || '').trim() || (await detectGameConfigDir(gameId, rawGameDir));
+        if (!targetDir) {
+          return sendJson(res, 400, {
+            error: 'No game settings folder detected yet — enter a target folder path or use Download / Save to Mod.',
+          });
+        }
+
+        const absDir = path.resolve(targetDir);
+        for (const origDir of originalResolvedList) {
+          if (absDir === origDir || absDir.startsWith(origDir + path.sep)) {
+            return sendJson(res, 403, { error: 'Write rejected: originals directory is strictly read-only.' });
+          }
+        }
+        await fs.mkdir(absDir, { recursive: true });
+
+        // Preserve existing filename casing on case-sensitive filesystems & create one-time .bak backup!
+        let actualName = cfg.file;
+        let createdBackup = false;
+        try {
+          const entries = await fs.readdir(absDir);
+          const match = entries.find((e) => e.toLowerCase() === cfg.file.toLowerCase());
+          if (match) {
+            actualName = match;
+            const bakExists = entries.some((e) => e.toLowerCase() === `${actualName}.bak`.toLowerCase());
+            if (!bakExists) {
+              const origBytes = await fs.readFile(path.join(absDir, actualName));
+              await fs.writeFile(path.join(absDir, `${actualName}.bak`), origBytes);
+              createdBackup = true;
+            }
+          }
+        } catch {
+          // fresh file
+        }
+
+        const outFile = path.join(absDir, actualName);
+        await fs.writeFile(outFile, Buffer.from(payload.content, 'latin1'));
+        return sendJson(res, 200, {
+          ok: true,
+          mode: 'game',
+          file: actualName,
+          createdBackup,
+          outputPath: sanitizeDisplayPaths ? `<GameFolder>/${actualName}` : outFile,
+        });
       }
 
       // --- Read Original Base INI (Strictly Read-Only) ---

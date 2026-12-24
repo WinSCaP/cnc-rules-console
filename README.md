@@ -50,6 +50,9 @@ Click any game below for its full **Tech Tree diagrams**, **Factions / Countries
 ### Explosion Image Picker — Swap Weapon & Death Explosions with Live `.SHP` Previews
 ![Yuri's Revenge Explosion Image Picker](docs/screenshots/06-explosion-picker-yr.png)
 
+### Display & Game Config INI — Resolution, Windowed / Borderless Mode & Modern Fixes
+![Display & Game Config INI Editor](docs/screenshots/10-display-game-ini.png)
+
 ### Red Alert 1 — Visual Tech Tree & Unlock Graph
 ![Red Alert 1 Tech Tree Visualizer](docs/screenshots/07-tech-tree-ra1.png)
 
@@ -74,6 +77,7 @@ Click any game below for its full **Tech Tree diagrams**, **Factions / Countries
 
 - **Strictly Read-Only Originals**: Original INI files (`originals/`) and your Steam/EA game folders are **never modified**. All saves go into isolated **Mod Projects** under `mods/<game>/<mod-name>/` with automatic `.history/` revision backups.
 - **Explosion Image Picker (All 7 Games)**: Visually change weapon impact explosions (`Explosion=0..6` in RA1/RA1R, `AnimList=` in TS/RA2/YR, `ProjectileDetonationFX` / `FireFX` in Generals/ZH) and unit/building death explosions (`Explosion=` / `DeathFX`) — with live peak-frame `.SHP` explosion previews decoded directly from your `.MIX` archives!
+- **Display & Game Config INI Editor (All 7 Games)**: Edit `REDALERT.INI`, `SUN.INI`, `RA2.INI`, `RA2MD.INI`, `ddraw.ini` (`cnc-ddraw`), and Generals/Zero Hour `Options.ini` — one-click resolutions (640×480 through 4K + *Use My Screen*), Fullscreen / Borderless / Windowed toggles, modern compatibility fixes (`AllowHiResModes`, `VideoBackBuffer=no`, `SingleCPU`, VSync, renderer), audio, controls, graphics detail, and skirmish defaults with automatic `.bak` backups.
 - **Zero-Dependency Cameo & Sprite Renderer**: Automatically locates your legally installed Steam, EA App, Origin, or CD games (checking **Windows Registry**, Steam AppID Uninstall keys, `libraryfolders.vdf` across all drives, Flatpak/native Linux Steam, and macOS Steam) to decode authentic in-game cameo icons and explosion sprites directly from `.MIX` and `.BIG` archives.
 - **Byte-for-Byte Lossless INI Engines**: Preserves original comments, inline comments, section order (including YR's famous duplicate `[YURI]` section!), CRLF line endings, Latin-1 bytes, and SAGE `Draw`/`Behavior` blocks.
 - **Live Combat Telemetry**: Calculates Primary, Secondary, and Elite DPS (including burst shots, clip sizes, and reload delays) and effective DPS against all 5 (RA1/TS) or 11 (RA2/YR) armor classes, plus HP/100cr, DPS/100cr, and build time estimates.

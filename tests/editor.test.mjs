@@ -25,6 +25,13 @@ import {
 } from '../public/js/sageEngine.js';
 import { getGameProfile, EXPLOSION_PRESETS } from '../public/js/gameProfiles.js';
 import {
+  GAME_CONFIG_DEFS,
+  parseFlatConfig,
+  getFlatValue,
+  setFlatValue,
+  serializeFlatConfig,
+} from '../public/js/gameConfigCatalog.js';
+import {
   indexMergedSections,
   computeObjectTelemetry,
   previewBulkChanges,
@@ -533,4 +540,98 @@ test('explosion image editing works across RA1, YR, and SAGE engines', () => {
   const idx = indexSageWorkspace({ 'Data/INI/Object/AmericaVehicle.ini': veh, 'Data/INI/Weapon.ini': wpn });
   assert.ok(idx.fxList.includes('WeaponFX_NukeCannonDetonation'));
   assert.ok(idx.fxList.includes('FX_FuelAirBombDetonation'));
+});
+
+test('game config INI editor (REDALERT.INI, RA2MD.INI, ddraw.ini, Options.ini) reads, backs up, restores & protects originals', async () => {
+  // Verify all 7 games have config profiles
+  for (const id of ['ra1', 'ra1r', 'ts', 'ra2', 'yr', 'generals', 'zh']) {
+    assert.ok(Array.isArray(GAME_CONFIG_DEFS[id]) && GAME_CONFIG_DEFS[id].length >= 1, `missing config def for ${id}`);
+  }
+
+  // Flat Options.ini lossless round-trip + edits
+  const origFlat = 'Resolution = 1024 768\r\nWindowed = no\r\nGamma = 50\r\n';
+  const flatDoc = parseFlatConfig(origFlat);
+  assert.equal(serializeFlatConfig(flatDoc), origFlat);
+  setFlatValue(flatDoc, 'Resolution', '1920 1080');
+  setFlatValue(flatDoc, 'Windowed', 'yes');
+  setFlatValue(flatDoc, 'ExtraKey', '42');
+  assert.equal(getFlatValue(flatDoc, 'Resolution'), '1920 1080');
+  assert.equal(getFlatValue(flatDoc, 'Windowed'), 'yes');
+  assert.match(serializeFlatConfig(flatDoc), /Resolution = 1920 1080\r\nWindowed = yes\r\nGamma = 50\r\nExtraKey = 42\r\n/);
+
+  // Live server API: list, apply with automatic .bak, restore backup, block originals write & unknown files
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'cnc-cfg-test-'));
+  const origRa1 = path.join(tmpBase, 'originals', 'ra1');
+  const fakeGameDir = path.join(tmpBase, 'game-install');
+  const modsDir = path.join(tmpBase, 'mods');
+  await fs.mkdir(origRa1, { recursive: true });
+  await fs.mkdir(fakeGameDir, { recursive: true });
+  await fs.writeFile(path.join(origRa1, 'Rules.ini'), SAMPLE_RA1_RULES, 'latin1');
+  const initialRedAlertIni = '[Options]\r\nGameSpeed=3\r\n[Video]\r\nWidth=640\r\nHeight=400\r\nWindowed=no\r\n';
+  await fs.writeFile(path.join(fakeGameDir, 'REDALERT.INI'), initialRedAlertIni, 'latin1');
+
+  const server = createServer({
+    dirs: { ra1: origRa1, ra1r: null, ts: null, ra2: null, yr: null, generals: null, zh: null },
+    modsDir,
+    configPath: path.join(tmpBase, 'mix-config.json'),
+    disableAutoMixDetect: true,
+    autoExtract: false,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Read existing REDALERT.INI + starter ddraw.ini template
+    const listRes = await fetch(`${base}/api/games/ra1/configs?dir=${encodeURIComponent(fakeGameDir)}`);
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    const raCfg = listData.configs.find((c) => c.id === 'redalert');
+    const ddCfg = listData.configs.find((c) => c.id === 'ddraw');
+    assert.equal(raCfg.exists, true);
+    assert.equal(raCfg.content, initialRedAlertIni);
+    assert.equal(ddCfg.exists, false);
+    assert.match(ddCfg.content, /\[ddraw\]/);
+
+    // 2. Reject writing config inside read-only originals directory (403)
+    const blockOrig = await fetch(`${base}/api/games/ra1/configs/redalert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'game', targetDir: origRa1, content: '[Options]\r\nGameSpeed=1\r\n' }),
+    });
+    assert.equal(blockOrig.status, 403);
+
+    // 3. Reject non-allowlisted filename (404)
+    const blockBad = await fetch(`${base}/api/games/ra1/configs/Rules.ini`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'game', targetDir: fakeGameDir, content: 'blocked' }),
+    });
+    assert.equal(blockBad.status, 404);
+
+    // 4. Apply edited REDALERT.INI -> creates REDALERT.INI.bak automatically
+    const updatedIni = '[Options]\r\nGameSpeed=1\r\n[Video]\r\nWidth=1920\r\nHeight=1080\r\nWindowed=yes\r\n';
+    const applyRes = await fetch(`${base}/api/games/ra1/configs/redalert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'game', targetDir: fakeGameDir, content: updatedIni }),
+    });
+    assert.equal(applyRes.status, 200);
+    const applyData = await applyRes.json();
+    assert.equal(applyData.createdBackup, true);
+    assert.equal(await fs.readFile(path.join(fakeGameDir, 'REDALERT.INI'), 'latin1'), updatedIni);
+    assert.equal(await fs.readFile(path.join(fakeGameDir, 'REDALERT.INI.bak'), 'latin1'), initialRedAlertIni);
+
+    // 5. Restore .bak brings back original REDALERT.INI
+    const restoreRes = await fetch(`${base}/api/games/ra1/configs/redalert/restore-backup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: fakeGameDir }),
+    });
+    assert.equal(restoreRes.status, 200);
+    assert.equal(await fs.readFile(path.join(fakeGameDir, 'REDALERT.INI'), 'latin1'), initialRedAlertIni);
+  } finally {
+    server.close();
+    await fs.rm(tmpBase, { recursive: true, force: true });
+  }
 });

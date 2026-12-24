@@ -33,6 +33,7 @@ import {
   renderDiffView,
   renderRawView,
 } from './views/toolsViews.js';
+import { renderGameConfigView } from './views/gameConfigView.js';
 import {
   renderSageUnitsView,
   renderSageBulkView,
@@ -97,6 +98,14 @@ const state = {
     general: { subtab: 'general' },
     tutorial: { search: '', overLimitOnly: false },
     raw: { file: 'Rules.ini', section: '' },
+  },
+  gameConfigState: {
+    loadedGameId: null,
+    loading: false,
+    activeConfigId: '',
+    detectedDir: '',
+    customDir: '',
+    items: {},
   },
 };
 
@@ -373,6 +382,10 @@ function buildContext() {
     deleteMod,
     setMixDir,
     autoDetectMixDir,
+    gameConfigState: state.gameConfigState,
+    loadGameConfigs,
+    saveGameConfig,
+    restoreGameConfigBackup,
     preserveScroll(fn, opts = {}) {
       const container = document.getElementById('view-container');
       preserveScroll(container, fn, opts);
@@ -564,6 +577,9 @@ function renderApp() {
       case 'presets':
         renderSagePresetsView(container, ctx);
         break;
+      case 'gameconfig':
+        renderGameConfigView(container, ctx);
+        break;
       case 'diff':
         renderSageDiffView(container, ctx);
         break;
@@ -605,6 +621,9 @@ function renderApp() {
         break;
       case 'presets':
         renderPresetsView(container, ctx);
+        break;
+      case 'gameconfig':
+        renderGameConfigView(container, ctx);
         break;
       case 'diff':
         renderDiffView(container, ctx);
@@ -721,6 +740,11 @@ async function switchGame(gameId, force = false) {
   state.uiState.raw.file = profile.primaryFile;
   state.uiState.raw.section = '';
   state.uiState.general.subtab = 'general';
+  state.gameConfigState.loadedGameId = null;
+  state.gameConfigState.loading = false;
+  state.gameConfigState.activeConfigId = '';
+  state.gameConfigState.customDir = '';
+  state.gameConfigState.items = {};
 
   // Load original INI files for this game from read-only source
   state.csfStrings = {};
@@ -860,6 +884,77 @@ async function fetchJson(url, options) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+async function loadGameConfigs(gameId, customDir = '') {
+  const st = state.gameConfigState;
+  st.loading = true;
+  try {
+    const qs = customDir ? `?dir=${encodeURIComponent(customDir)}` : '';
+    const data = await fetchJson(`/api/games/${encodeURIComponent(gameId)}/configs${qs}`);
+    st.loadedGameId = gameId;
+    st.detectedDir = data.detectedDir || '';
+    st.items = {};
+    for (const item of data.configs || []) {
+      st.items[item.id] = { ...item, originalContent: item.content };
+    }
+  } catch (err) {
+    st.loadedGameId = gameId;
+    toast(`Could not load game configs: ${err.message}`, 'warn');
+  } finally {
+    st.loading = false;
+    renderApp();
+  }
+}
+
+async function saveGameConfig(gameId, configId, content, mode = 'game', targetDir = '') {
+  try {
+    const data = await fetchJson(`/api/games/${encodeURIComponent(gameId)}/configs/${encodeURIComponent(configId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content,
+        mode,
+        targetDir,
+        modName: state.modName || `${gameId}-config`,
+      }),
+    });
+    const item = state.gameConfigState.items[configId];
+    if (item && mode === 'game') {
+      item.exists = true;
+      item.isTemplate = false;
+      item.originalContent = content;
+      if (data.createdBackup) item.hasBackup = true;
+    }
+    const bakMsg = data.createdBackup ? ' (created .bak backup)' : '';
+    toast(`Saved ${data.file} → ${data.outputPath}${bakMsg}`);
+    renderApp();
+  } catch (err) {
+    toast(`Save failed: ${err.message}`, 'error');
+  }
+}
+
+async function restoreGameConfigBackup(gameId, configId, targetDir = '') {
+  if (!window.confirm('Restore this config INI from its .bak backup?')) return;
+  try {
+    const data = await fetchJson(
+      `/api/games/${encodeURIComponent(gameId)}/configs/${encodeURIComponent(configId)}/restore-backup`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetDir }),
+      }
+    );
+    const item = state.gameConfigState.items[configId];
+    if (item) {
+      item.content = data.content;
+      item.originalContent = data.content;
+    }
+    toast(`Restored ${data.file} from .bak backup`);
+    renderApp();
+  } catch (err) {
+    toast(`Restore failed: ${err.message}`, 'error');
+  }
 }
 
 async function autoDetectMixDir() {
