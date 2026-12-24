@@ -107,6 +107,16 @@ const state = {
     customDir: '',
     items: {},
   },
+  deployStatus: {
+    targetDir: '',
+    customDir: '',
+    deployed: false,
+    modName: '',
+    deployedAt: '',
+    files: [],
+    looseRuleFiles: [],
+    hasBackups: false,
+  },
 };
 
 function currentProfile() {
@@ -386,6 +396,10 @@ function buildContext() {
     loadGameConfigs,
     saveGameConfig,
     restoreGameConfigBackup,
+    deployStatus: state.deployStatus,
+    loadDeployStatus,
+    deployToGame,
+    resetGameToVanilla,
     preserveScroll(fn, opts = {}) {
       const container = document.getElementById('view-container');
       preserveScroll(container, fn, opts);
@@ -547,6 +561,16 @@ function renderApp() {
 
   document.getElementById('btn-undo').disabled = state.undoStack.length === 0;
   document.getElementById('btn-redo').disabled = state.redoStack.length === 0;
+
+  const resetTopBtn = document.getElementById('btn-reset-game-top');
+  if (resetTopBtn) {
+    const dep = state.deployStatus;
+    resetTopBtn.style.display = dep?.deployed ? 'inline-flex' : 'none';
+    if (dep?.deployed) {
+      const fList = (dep.looseRuleFiles || dep.files || []).join(', ');
+      resetTopBtn.title = `Remove ${fList || 'deployed rules INIs'} from game folder to restore vanilla`;
+    }
+  }
 
   const container = document.getElementById('view-container');
   const renderKey = `${state.gameId}:${state.activeTab}`;
@@ -745,6 +769,16 @@ async function switchGame(gameId, force = false) {
   state.gameConfigState.activeConfigId = '';
   state.gameConfigState.customDir = '';
   state.gameConfigState.items = {};
+  state.deployStatus = {
+    targetDir: '',
+    customDir: '',
+    deployed: false,
+    modName: '',
+    deployedAt: '',
+    files: [],
+    looseRuleFiles: [],
+    hasBackups: false,
+  };
 
   // Load original INI files for this game from read-only source
   state.csfStrings = {};
@@ -774,7 +808,7 @@ async function switchGame(gameId, force = false) {
     }
   }
 
-  await loadSavedMods(false);
+  await Promise.all([loadSavedMods(false), loadDeployStatus('', false)]);
   renderApp();
 }
 
@@ -884,6 +918,88 @@ async function fetchJson(url, options) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+async function loadDeployStatus(customDir = '', shouldRender = true) {
+  try {
+    const dir = customDir || state.deployStatus.customDir || '';
+    const qs = dir ? `?dir=${encodeURIComponent(dir)}` : '';
+    const data = await fetchJson(`/api/games/${encodeURIComponent(state.gameId)}/deploy-status${qs}`);
+    state.deployStatus = { ...data, customDir: dir };
+    if (shouldRender) renderApp();
+  } catch {
+    // ignore offline
+  }
+}
+
+async function deployToGame(customDir = '') {
+  const diffs = computeAllDiffs();
+  if (!diffs.length) {
+    toast('No changes to apply yet — edit a unit, weapon, or rule first!', 'warn');
+    return;
+  }
+  const rawName = document.getElementById('mod-name-input').value.trim() || `${state.gameId}-custom-mod`;
+  state.modName = rawName;
+  const targetDir = customDir || state.deployStatus.customDir || '';
+
+  const files = {};
+  if (isSageGame()) {
+    const dirtyFiles = new Set(diffs.map((d) => d.file));
+    for (const fname of dirtyFiles) {
+      if (state.docs[fname]) files[fname] = serializeSageIni(state.docs[fname]);
+    }
+  } else {
+    const dirtyFiles = new Set(diffs.map((d) => d.file));
+    for (const fname of dirtyFiles) {
+      if (state.docs[fname]) files[fname] = serializeIni(state.docs[fname]);
+    }
+  }
+
+  try {
+    const data = await fetchJson(`/api/games/${encodeURIComponent(state.gameId)}/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        modName: rawName,
+        targetDir,
+        files,
+        changeCount: diffs.length,
+        description: `${diffs.length} modifications applied via C&C Rules Command Console`,
+      }),
+    });
+    state.deployStatus = { ...(data.status || state.deployStatus), customDir: targetDir };
+    const bakMsg = data.backedUpCount ? ` (backed up ${data.backedUpCount} pre-existing file${data.backedUpCount === 1 ? '' : 's'})` : '';
+    toast(`Applied ${data.deployedFiles.join(', ')} directly to game folder!${bakMsg}`);
+    renderApp();
+  } catch (err) {
+    toast(`Apply to game failed: ${err.message}`, 'error');
+  }
+}
+
+async function resetGameToVanilla(customDir = '') {
+  const dep = state.deployStatus;
+  const filesPreview = (dep?.looseRuleFiles || dep?.files || []).join(', ');
+  const msg = filesPreview
+    ? `Reset ${currentProfile().name} to vanilla?\n\nThis will remove loose override file(s): ${filesPreview}\n(Your saved mods in mods/ and read-only originals/ are untouched.)`
+    : `Remove any loose rules INI overrides from ${currentProfile().name} to restore vanilla?`;
+  if (!window.confirm(msg)) return;
+
+  const targetDir = customDir || state.deployStatus.customDir || '';
+  try {
+    const data = await fetchJson(`/api/games/${encodeURIComponent(state.gameId)}/deploy/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir }),
+    });
+    state.deployStatus = { ...(data.status || state.deployStatus), customDir: targetDir };
+    const parts = [];
+    if (data.removedFiles?.length) parts.push(`removed ${data.removedFiles.join(', ')}`);
+    if (data.restoredFiles?.length) parts.push(`restored ${data.restoredFiles.join(', ')}`);
+    toast(parts.length ? `Game reset to vanilla (${parts.join('; ')})!` : 'Game folder is already clean vanilla!');
+    renderApp();
+  } catch (err) {
+    toast(`Reset failed: ${err.message}`, 'error');
+  }
 }
 
 async function loadGameConfigs(gameId, customDir = '') {
@@ -1072,6 +1188,8 @@ function initChrome() {
   document.getElementById('btn-undo').addEventListener('click', undo);
   document.getElementById('btn-redo').addEventListener('click', redo);
   document.getElementById('btn-save-mod').addEventListener('click', saveMod);
+  document.getElementById('btn-apply-game').addEventListener('click', () => deployToGame());
+  document.getElementById('btn-reset-game-top').addEventListener('click', () => resetGameToVanilla());
 
   document.getElementById('btn-mix-status').addEventListener('click', () => {
     state.activeTab = 'diff';

@@ -119,13 +119,15 @@ export function renderDiffView(container, ctx) {
     issues.some((i) => i.section === 'Camera' && i.key === 'Projectile' && i.message.includes('Inivisble'));
 
   const gameMeta = ctx.gameInfo;
+  const dep = ctx.deployStatus || {};
+  const depFiles = dep.looseRuleFiles?.length ? dep.looseRuleFiles : dep.files || [];
 
   container.innerHTML = `
     <div class="view-header">
       <div>
         <h2>Mods, Diff, Validator &amp; Export (${escapeHtml(profile.name)})</h2>
         <p class="view-subtitle">
-          🔒 Original base INI files are strictly read-only. Save edits to isolated Mod Projects in <code>mods/${escapeHtml(profile.id)}/</code> or download ready-to-play INIs.
+          🔒 Original base INI files are strictly read-only. Save edits to <code>mods/${escapeHtml(profile.id)}/</code> or apply directly to your game folder with 1-click Reset to Vanilla.
         </p>
       </div>
       <div class="btn-group" style="flex-wrap:wrap">
@@ -135,17 +137,41 @@ export function renderDiffView(container, ctx) {
           )
           .join('')}
         <button class="btn btn-accent btn-sm" id="btn-dl-patch">Download Diff Patch INI</button>
-        <button class="btn btn-sm" id="btn-revert-all" ${diffs.length === 0 ? 'disabled' : ''}>Reset to Original</button>
+        <button class="btn btn-sm" id="btn-revert-all" ${diffs.length === 0 ? 'disabled' : ''}>Reset Edits</button>
       </div>
     </div>
 
-    ${
-      gameMeta?.installHint
-        ? `<div class="panel" style="border-color:rgba(34,197,94,0.4);background:rgba(34,197,94,0.06)">
-            <b>How to play your mod safely:</b> ${escapeHtml(gameMeta.installHint)}
-          </div>`
-        : ''
-    }
+    <!-- Live Game Folder Deployment (Apply & Reset to Vanilla) -->
+    <div class="panel" style="border-color:${dep.deployed ? 'rgba(34,197,94,0.55)' : 'var(--border)'};background:${dep.deployed ? 'rgba(34,197,94,0.07)' : 'var(--bg-panel)'}">
+      <div class="panel-title">
+        <span>🚀 Live Game Folder — Apply Rules &amp; Reset to Vanilla</span>
+        <span class="tag ${dep.deployed ? 'tag-modified' : 'tag-none'}">
+          ${dep.deployed ? `LIVE: ${escapeHtml(dep.modName || 'Active Mod')} (${depFiles.join(', ')})` : 'VANILLA (No loose rules INIs)'}
+        </span>
+      </div>
+      <p class="view-subtitle" style="margin-bottom:8px">
+        ${
+          profile.isRemastered
+            ? 'Applies <code>ccmod.json</code> + <code>DATA/*.INI</code> directly to your Red Alert Remastered Mods folder (enable under <b>Options → Mods</b>). Reset removes the deployed mod folder.'
+            : `Copies your modified rules INI(s) directly into your <b>${escapeHtml(profile.name)}</b> install folder so you can launch and play immediately. <b>Reset to Vanilla</b> removes the loose INI override(s) cleanly (never touches .MIX archives or game config INIs).`
+        }
+      </p>
+      <div class="inline-flex" style="width:100%;flex-wrap:wrap">
+        <input type="text" id="deploy-dir-input" class="mono-input" style="flex:1;min-width:260px"
+          value="${escapeHtml(dep.customDir || dep.targetDir || '')}"
+          placeholder="Auto-detected game install folder (or paste custom target path)..." />
+        <button class="btn btn-sm" id="btn-deploy-check">Check Status</button>
+        <button class="btn btn-success btn-sm" id="btn-deploy-apply" ${diffs.length === 0 ? 'disabled' : ''}>🚀 Apply ${diffs.length} Change${diffs.length === 1 ? '' : 's'} to Game</button>
+        <button class="btn btn-sm" id="btn-deploy-reset" style="border-color:rgba(239,68,68,0.55);color:#fca5a5" ${!dep.deployed && !dep.targetDir ? 'disabled' : ''}>🧹 Reset Game to Vanilla</button>
+      </div>
+      ${
+        dep.deployed
+          ? `<div style="font-size:11px;color:#86efac;margin-top:6px">
+              Active loose file(s): <code>${escapeHtml(depFiles.join(', '))}</code>${dep.deployedAt ? ` · Applied ${escapeHtml(dep.deployedAt.replace('T', ' ').slice(0, 19))}` : ''}
+            </div>`
+          : ''
+      }
+    </div>
 
     <!-- Game Art / MIX Folder Configuration -->
     <div class="panel">
@@ -302,6 +328,21 @@ export function renderDiffView(container, ctx) {
   container.querySelector('#btn-fix-camera-typo')?.addEventListener('click', () => {
     ctx.setFieldInFile(profile.primaryFile, 'Camera', 'Projectile', 'Invisible');
     ctx.toast('Fixed Westwood typo: [Camera] Projectile=Invisible');
+  });
+
+  container.querySelector('#btn-deploy-check')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.loadDeployStatus(dir, true);
+  });
+
+  container.querySelector('#btn-deploy-apply')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.deployToGame(dir);
+  });
+
+  container.querySelector('#btn-deploy-reset')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.resetGameToVanilla(dir);
   });
 
   container.querySelector('#btn-set-mix-dir')?.addEventListener('click', () => {

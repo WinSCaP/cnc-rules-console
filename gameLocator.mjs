@@ -416,3 +416,50 @@ export async function detectGameConfigDir(gameId, gameInstallDir = '') {
   }
   return '';
 }
+
+/**
+ * Locate the live directory where a game loads loose rule mods:
+ * - RA1 / TS / RA2 / YR / Generals / Zero Hour -> the game install folder
+ * - Red Alert Remastered -> Documents/CnCRemastered/Mods/Red_Alert (Windows, macOS, Wine, Steam Proton 1213210)
+ */
+export async function detectGameModDeployDir(gameId, gameInstallDir = '') {
+  if (gameId !== 'ra1r') {
+    return gameInstallDir || '';
+  }
+
+  const rel = path.join('CnCRemastered', 'Mods', 'Red_Alert');
+  const home = os.homedir();
+  const candidates = [
+    path.join(home, 'Documents', rel),
+    path.join(home, 'OneDrive', 'Documents', rel),
+    path.join(home, 'My Documents', rel),
+  ];
+
+  const steamRoots = await discoverSteamLibraryRoots();
+  for (const root of steamRoots) {
+    candidates.push(
+      path.join(root, 'steamapps', 'compatdata', '1213210', 'pfx', 'drive_c', 'users', 'steamuser', 'Documents', rel),
+      path.join(root, 'steamapps', 'compatdata', '1213210', 'pfx', 'drive_c', 'users', 'steamuser', 'My Documents', rel)
+    );
+  }
+
+  for (const dir of candidates) {
+    try {
+      const st = await fs.stat(dir);
+      if (st.isDirectory()) return dir;
+    } catch {
+      // not found
+    }
+  }
+  // If Documents/CnCRemastered exists, return the Red_Alert target path so it can be created on apply
+  for (const dir of candidates) {
+    try {
+      const parent = path.dirname(path.dirname(dir)); // CnCRemastered
+      const st = await fs.stat(parent);
+      if (st.isDirectory()) return dir;
+    } catch {
+      // not found
+    }
+  }
+  return '';
+}

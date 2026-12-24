@@ -635,3 +635,116 @@ test('game config INI editor (REDALERT.INI, RA2MD.INI, ddraw.ini, Options.ini) r
     await fs.rm(tmpBase, { recursive: true, force: true });
   }
 });
+
+test('live game deploy applies Rules.ini / Remastered ccmod / SAGE Data/INI and Reset to Vanilla cleans up safely', async () => {
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'cnc-deploy-test-'));
+  const origRa1 = path.join(tmpBase, 'originals', 'ra1');
+  const ra1GameDir = path.join(tmpBase, 'ra1-game');
+  const remModsDir = path.join(tmpBase, 'remastered-mods');
+  const zhGameDir = path.join(tmpBase, 'zh-game');
+  const modsDir = path.join(tmpBase, 'mods');
+  await fs.mkdir(origRa1, { recursive: true });
+  await fs.mkdir(ra1GameDir, { recursive: true });
+  await fs.mkdir(remModsDir, { recursive: true });
+  await fs.mkdir(zhGameDir, { recursive: true });
+  await fs.writeFile(path.join(origRa1, 'Rules.ini'), SAMPLE_RA1_RULES, 'latin1');
+  // Put a game config REDALERT.INI in ra1GameDir to prove Reset NEVER touches config INIs
+  await fs.writeFile(path.join(ra1GameDir, 'REDALERT.INI'), '[Options]\r\nGameSpeed=2\r\n', 'latin1');
+
+  const server = createServer({
+    dirs: { ra1: origRa1, ra1r: origRa1, ts: null, ra2: null, yr: null, generals: null, zh: null },
+    modsDir,
+    configPath: path.join(tmpBase, 'mix-config.json'),
+    disableAutoMixDetect: true,
+    autoExtract: false,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Block deploying into read-only originals/ (403)
+    const blockOrig = await fetch(`${base}/api/games/ra1/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: origRa1, modName: 'bad', files: { 'Rules.ini': SAMPLE_RA1_RULES } }),
+    });
+    assert.equal(blockOrig.status, 403);
+
+    // 2. Block overwriting REDALERT.INI via rules deploy (400)
+    const blockCfg = await fetch(`${base}/api/games/ra1/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: ra1GameDir, modName: 'bad', files: { 'REDALERT.INI': 'x' } }),
+    });
+    assert.equal(blockCfg.status, 400);
+
+    // 3. Deploy modified Rules.ini to RA1 game folder -> check status -> Reset to Vanilla removes Rules.ini & keeps REDALERT.INI
+    const modRules = SAMPLE_RA1_RULES.replace('BuildSpeed=.8', 'BuildSpeed=.3');
+    const depRa1 = await fetch(`${base}/api/games/ra1/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: ra1GameDir, modName: 'turbo-ra1', files: { 'Rules.ini': modRules }, changeCount: 1 }),
+    });
+    assert.equal(depRa1.status, 200);
+    const depRa1Data = await depRa1.json();
+    assert.equal(depRa1Data.status.deployed, true);
+    assert.equal(await fs.readFile(path.join(ra1GameDir, 'Rules.ini'), 'latin1'), modRules);
+
+    const resetRa1 = await fetch(`${base}/api/games/ra1/deploy/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: ra1GameDir }),
+    });
+    assert.equal(resetRa1.status, 200);
+    const resetRa1Data = await resetRa1.json();
+    assert.equal(resetRa1Data.status.deployed, false);
+    assert.ok(resetRa1Data.removedFiles.includes('Rules.ini'));
+    await assert.rejects(() => fs.access(path.join(ra1GameDir, 'Rules.ini')));
+    // REDALERT.INI must remain untouched!
+    assert.equal(await fs.readFile(path.join(ra1GameDir, 'REDALERT.INI'), 'latin1'), '[Options]\r\nGameSpeed=2\r\n');
+
+    // 4. Deploy Red Alert Remastered mod folder -> Reset removes it cleanly
+    const depRem = await fetch(`${base}/api/games/ra1r/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: remModsDir, modName: 'rem-turbo', files: { 'RULES.INI': modRules }, changeCount: 1 }),
+    });
+    assert.equal(depRem.status, 200);
+    await fs.access(path.join(remModsDir, 'rem-turbo', 'ccmod.json'));
+    await fs.access(path.join(remModsDir, 'rem-turbo', 'DATA', 'RULES.INI'));
+
+    const resetRem = await fetch(`${base}/api/games/ra1r/deploy/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: remModsDir }),
+    });
+    assert.equal(resetRem.status, 200);
+    await assert.rejects(() => fs.access(path.join(remModsDir, 'rem-turbo')));
+
+    // 5. Deploy SAGE Data/INI/GameData.ini -> Reset removes it & cleans empty Data/INI
+    const depZh = await fetch(`${base}/api/games/zh/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        targetDir: zhGameDir,
+        modName: 'high-cam',
+        files: { 'Data/INI/GameData.ini': SAMPLE_SAGE_GAMEDATA.replace('310.0', '650.0') },
+        changeCount: 1,
+      }),
+    });
+    assert.equal(depZh.status, 200);
+    await fs.access(path.join(zhGameDir, 'Data', 'INI', 'GameData.ini'));
+
+    const resetZh = await fetch(`${base}/api/games/zh/deploy/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetDir: zhGameDir }),
+    });
+    assert.equal(resetZh.status, 200);
+    await assert.rejects(() => fs.access(path.join(zhGameDir, 'Data', 'INI', 'GameData.ini')));
+  } finally {
+    server.close();
+    await fs.rm(tmpBase, { recursive: true, force: true });
+  }
+});

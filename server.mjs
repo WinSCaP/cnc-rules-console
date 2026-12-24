@@ -1,10 +1,11 @@
 import http from 'node:http';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MixAssetStore } from './mixEngine.mjs';
 import { BigAssetStore, parseCsf } from './bigEngine.mjs';
-import { detectGameDir, detectGameConfigDir } from './gameLocator.mjs';
+import { detectGameDir, detectGameConfigDir, detectGameModDeployDir } from './gameLocator.mjs';
 import { extractGameOriginals, autoExtractAll } from './extract-originals.mjs';
 import { parseIni, getValue } from './public/js/iniEngine.js';
 import { GAME_CONFIG_DEFS } from './public/js/gameConfigCatalog.js';
@@ -114,7 +115,13 @@ const GAME_DEFS = [
 ];
 
 function parseArgs(argv) {
-  const originalsRoot = path.join(__dirname, 'originals');
+  const localOrig = path.join(__dirname, 'originals');
+  const parentOrig = path.join(__dirname, '..', 'originals');
+  const originalsRoot = fsSync.existsSync(localOrig)
+    ? localOrig
+    : fsSync.existsSync(parentOrig)
+      ? parentOrig
+      : localOrig;
   const opts = {
     port: Number(process.env.PORT) || 3410,
     host: process.env.HOST || '127.0.0.1',
@@ -347,6 +354,114 @@ async function buildAnimImageMap(def, dirPath) {
     }
   }
   return map;
+}
+
+const RESERVED_CONFIG_NAMES = new Set([
+  'redalert.ini',
+  'sun.ini',
+  'ra2.ini',
+  'ra2md.ini',
+  'ddraw.ini',
+  'options.ini',
+  'conquer.ini',
+]);
+
+const KNOWN_LOOSE_RULES_BY_GAME = {
+  ra1: ['rules.ini', 'aftrmath.ini', 'mplayer.ini', 'tutorial.ini', 'mission.ini'],
+  ts: ['rules.ini', 'firestrm.ini', 'art.ini', 'artfs.ini', 'ai.ini', 'aifs.ini'],
+  ra2: ['rules.ini', 'art.ini', 'ai.ini'],
+  yr: ['rulesmd.ini', 'artmd.ini', 'aimd.ini'],
+};
+
+const DEPLOY_MANIFEST_NAME = '.cnc-console-deployed.json';
+const DEPLOY_BACKUP_DIR = '.cnc-console-backup';
+
+function assertNotInOriginals(targetDir, originalResolvedList) {
+  const absDir = path.resolve(targetDir);
+  for (const origDir of originalResolvedList) {
+    if (absDir === origDir || absDir.startsWith(origDir + path.sep)) {
+      throw new Error('Write rejected: originals directory is strictly read-only.');
+    }
+  }
+  return absDir;
+}
+
+async function readDeployStatus(def, targetDir, sanitizeDisplayPaths) {
+  const displayDir = sanitizeDisplayPaths
+    ? targetDir
+      ? `<GameFolder>/${path.basename(targetDir)}`
+      : ''
+    : targetDir;
+  if (!targetDir) {
+    return {
+      gameId: def.id,
+      targetDir: '',
+      deployed: false,
+      modName: '',
+      deployedAt: '',
+      files: [],
+      looseRuleFiles: [],
+      hasBackups: false,
+    };
+  }
+
+  const absDir = path.resolve(targetDir);
+  const manifestDir = def.engine === 'sage' ? path.join(absDir, 'Data', 'INI') : absDir;
+  let manifest = null;
+  try {
+    manifest = JSON.parse(await fs.readFile(path.join(manifestDir, DEPLOY_MANIFEST_NAME), 'utf8'));
+  } catch {
+    // no manifest yet
+  }
+
+  const looseRuleFiles = [];
+  if (def.engine !== 'sage' && !def.isRemastered) {
+    try {
+      const entries = await fs.readdir(absDir);
+      const known = new Set(KNOWN_LOOSE_RULES_BY_GAME[def.id] || []);
+      for (const e of entries) {
+        if (known.has(e.toLowerCase())) looseRuleFiles.push(e);
+      }
+    } catch {
+      // dir missing
+    }
+  } else if (def.engine === 'sage' && manifest?.files?.length) {
+    for (const rel of manifest.files) {
+      try {
+        await fs.access(path.join(absDir, rel));
+        looseRuleFiles.push(rel);
+      } catch {
+        // removed externally
+      }
+    }
+  } else if (def.isRemastered && manifest?.modDirName) {
+    try {
+      await fs.access(path.join(absDir, manifest.modDirName));
+      looseRuleFiles.push(`${manifest.modDirName}/ccmod.json`);
+    } catch {
+      // removed externally
+    }
+  }
+
+  let hasBackups = false;
+  try {
+    const bakEntries = await fs.readdir(path.join(manifestDir, DEPLOY_BACKUP_DIR));
+    hasBackups = bakEntries.length > 0;
+  } catch {
+    // no backups
+  }
+
+  const deployed = Boolean(manifest && looseRuleFiles.length > 0) || looseRuleFiles.length > 0;
+  return {
+    gameId: def.id,
+    targetDir: displayDir,
+    deployed,
+    modName: manifest?.modName || (looseRuleFiles.length ? '(existing loose INI)' : ''),
+    deployedAt: manifest?.deployedAt || '',
+    files: manifest?.files || looseRuleFiles,
+    looseRuleFiles,
+    hasBackups,
+  };
 }
 
 export { detectGameDir as detectMixDir };
@@ -654,6 +769,334 @@ export function createServer({
           'Cache-Control': 'public, max-age=3600',
         });
         return res.end(png);
+      }
+
+      // --- Live Mod Deployment to Game Folder (Apply Rules INIs & Reset to Vanilla) ---
+      const deployStatusMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/deploy-status$/);
+      if (deployStatusMatch && req.method === 'GET') {
+        const [, gameId] = deployStatusMatch;
+        const def = getGameDef(gameId);
+        if (!def) return sendJson(res, 404, { error: 'Unknown game profile' });
+
+        const rawGameDir =
+          def.engine === 'sage' ? bigStore.getStatus(gameId).dir : mixStore.getStatus(gameId).dir;
+        const customDir = urlObj.searchParams.get('dir')?.trim() || '';
+        const targetDir = customDir || (await detectGameModDeployDir(gameId, rawGameDir));
+        const status = await readDeployStatus(def, targetDir, sanitizeDisplayPaths);
+        return sendJson(res, 200, status);
+      }
+
+      const deployApplyMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/deploy$/);
+      if (deployApplyMatch && req.method === 'POST') {
+        const [, gameId] = deployApplyMatch;
+        const def = getGameDef(gameId);
+        if (!def) return sendJson(res, 404, { error: 'Unknown game profile' });
+
+        const rawBody = await readRequestBody(req);
+        const payload = JSON.parse(rawBody);
+        if (!payload || typeof payload.files !== 'object' || !Object.keys(payload.files).length) {
+          return sendJson(res, 400, { error: 'No modified INI files provided to deploy.' });
+        }
+
+        const modName = (payload.modName || `${gameId}-custom-mod`).trim();
+        if (!isSafeModName(modName)) return sendJson(res, 400, { error: 'Invalid mod name.' });
+
+        const rawGameDir =
+          def.engine === 'sage' ? bigStore.getStatus(gameId).dir : mixStore.getStatus(gameId).dir;
+        const targetDir = (payload.targetDir || '').trim() || (await detectGameModDeployDir(gameId, rawGameDir));
+        if (!targetDir) {
+          return sendJson(res, 400, {
+            error: 'No game install folder detected yet — configure your game path in Mods, Diff & Export first.',
+          });
+        }
+
+        let absDir;
+        try {
+          absDir = assertNotInOriginals(targetDir, originalResolvedList);
+        } catch (e) {
+          return sendJson(res, 403, { error: e.message });
+        }
+
+        const deployedFiles = [];
+        let backedUpCount = 0;
+
+        if (def.isRemastered) {
+          const modFolder = path.join(absDir, modName);
+          await fs.mkdir(path.join(modFolder, 'DATA'), { recursive: true });
+          for (const [fname, content] of Object.entries(payload.files)) {
+            if (!isSafeIniName(fname)) return sendJson(res, 400, { error: `Invalid filename: ${fname}` });
+            if (RESERVED_CONFIG_NAMES.has(fname.toLowerCase())) {
+              return sendJson(res, 400, { error: `Use Display & Game INI to edit ${fname}.` });
+            }
+            const upName = fname.toUpperCase();
+            await fs.writeFile(path.join(modFolder, 'DATA', upName), Buffer.from(String(content), 'latin1'));
+            deployedFiles.push(`${modName}/DATA/${upName}`);
+          }
+          const ccmod = {
+            name: modName,
+            description: String(payload.description || 'Created with C&C Rules Command Console'),
+            author: 'C&C Rules Command Console',
+            load_order: 1,
+            version_low: 0,
+            version_high: 1,
+            game_type: 'RA',
+          };
+          await fs.writeFile(path.join(modFolder, 'ccmod.json'), JSON.stringify(ccmod, null, 2), 'utf8');
+          const manifest = {
+            gameId,
+            modName,
+            modDirName: modName,
+            deployedAt: new Date().toISOString(),
+            changeCount: Number(payload.changeCount) || 0,
+            files: deployedFiles,
+          };
+          await fs.writeFile(path.join(absDir, DEPLOY_MANIFEST_NAME), JSON.stringify(manifest, null, 2), 'utf8');
+        } else if (def.engine === 'sage') {
+          const iniRoot = path.join(absDir, 'Data', 'INI');
+          await fs.mkdir(iniRoot, { recursive: true });
+          let prevManifest = null;
+          try {
+            prevManifest = JSON.parse(await fs.readFile(path.join(iniRoot, DEPLOY_MANIFEST_NAME), 'utf8'));
+          } catch {
+            // none
+          }
+          const prevSet = new Set((prevManifest?.files || []).map((f) => f.toLowerCase()));
+          const backupRoot = path.join(iniRoot, DEPLOY_BACKUP_DIR);
+
+          for (const [relPath, content] of Object.entries(payload.files)) {
+            const normRel = relPath.replace(/\\/g, '/');
+            if (!isSafeRelIniPath(normRel) || !/^data\/ini\//i.test(normRel)) {
+              return sendJson(res, 400, { error: `Invalid SAGE INI path: ${relPath}` });
+            }
+            const outPath = path.resolve(absDir, normRel);
+            if (!outPath.startsWith(iniRoot + path.sep)) {
+              return sendJson(res, 400, { error: `Path escapes Data/INI: ${relPath}` });
+            }
+            await fs.mkdir(path.dirname(outPath), { recursive: true });
+
+            // Back up pre-existing loose file once if we didn't deploy it ourselves
+            if (!prevSet.has(normRel.toLowerCase())) {
+              try {
+                const origBytes = await fs.readFile(outPath);
+                const bakPath = path.join(backupRoot, normRel.slice('Data/INI/'.length));
+                await fs.mkdir(path.dirname(bakPath), { recursive: true });
+                try {
+                  await fs.access(bakPath);
+                } catch {
+                  await fs.writeFile(bakPath, origBytes);
+                  backedUpCount++;
+                }
+              } catch {
+                // did not exist before
+              }
+            }
+
+            await fs.writeFile(outPath, Buffer.from(String(content), 'latin1'));
+            deployedFiles.push(normRel);
+          }
+
+          const mergedFiles = Array.from(new Set([...(prevManifest?.files || []), ...deployedFiles]));
+          const manifest = {
+            gameId,
+            modName,
+            deployedAt: new Date().toISOString(),
+            changeCount: Number(payload.changeCount) || 0,
+            files: mergedFiles,
+          };
+          await fs.writeFile(path.join(iniRoot, DEPLOY_MANIFEST_NAME), JSON.stringify(manifest, null, 2), 'utf8');
+        } else {
+          // Classic RA1 / TS / RA2 / YR
+          await fs.mkdir(absDir, { recursive: true });
+          let prevManifest = null;
+          try {
+            prevManifest = JSON.parse(await fs.readFile(path.join(absDir, DEPLOY_MANIFEST_NAME), 'utf8'));
+          } catch {
+            // none
+          }
+          const prevSet = new Set((prevManifest?.files || []).map((f) => f.toLowerCase()));
+          const backupRoot = path.join(absDir, DEPLOY_BACKUP_DIR);
+
+          for (const [fname, content] of Object.entries(payload.files)) {
+            if (!isSafeIniName(fname)) return sendJson(res, 400, { error: `Invalid filename: ${fname}` });
+            if (RESERVED_CONFIG_NAMES.has(fname.toLowerCase())) {
+              return sendJson(res, 400, { error: `Use Display & Game INI to edit ${fname}.` });
+            }
+            const outPath = path.join(absDir, fname);
+
+            if (!prevSet.has(fname.toLowerCase())) {
+              try {
+                const origBytes = await fs.readFile(outPath);
+                await fs.mkdir(backupRoot, { recursive: true });
+                const bakPath = path.join(backupRoot, fname);
+                try {
+                  await fs.access(bakPath);
+                } catch {
+                  await fs.writeFile(bakPath, origBytes);
+                  backedUpCount++;
+                }
+              } catch {
+                // did not exist before (normal vanilla!)
+              }
+            }
+
+            await fs.writeFile(outPath, Buffer.from(String(content), 'latin1'));
+            deployedFiles.push(fname);
+          }
+
+          const mergedFiles = Array.from(new Set([...(prevManifest?.files || []), ...deployedFiles]));
+          const manifest = {
+            gameId,
+            modName,
+            deployedAt: new Date().toISOString(),
+            changeCount: Number(payload.changeCount) || 0,
+            files: mergedFiles,
+          };
+          await fs.writeFile(path.join(absDir, DEPLOY_MANIFEST_NAME), JSON.stringify(manifest, null, 2), 'utf8');
+        }
+
+        const status = await readDeployStatus(def, absDir, sanitizeDisplayPaths);
+        return sendJson(res, 200, {
+          ok: true,
+          modName,
+          deployedFiles,
+          backedUpCount,
+          status,
+        });
+      }
+
+      const deployResetMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/deploy\/reset$/);
+      if (deployResetMatch && req.method === 'POST') {
+        const [, gameId] = deployResetMatch;
+        const def = getGameDef(gameId);
+        if (!def) return sendJson(res, 404, { error: 'Unknown game profile' });
+
+        const rawBody = await readRequestBody(req);
+        const payload = rawBody ? JSON.parse(rawBody) : {};
+        const rawGameDir =
+          def.engine === 'sage' ? bigStore.getStatus(gameId).dir : mixStore.getStatus(gameId).dir;
+        const targetDir = (payload.targetDir || '').trim() || (await detectGameModDeployDir(gameId, rawGameDir));
+        if (!targetDir) {
+          return sendJson(res, 400, { error: 'No game folder configured.' });
+        }
+
+        let absDir;
+        try {
+          absDir = assertNotInOriginals(targetDir, originalResolvedList);
+        } catch (e) {
+          return sendJson(res, 403, { error: e.message });
+        }
+
+        const removedFiles = [];
+        const restoredFiles = [];
+
+        if (def.isRemastered) {
+          const manifestPath = path.join(absDir, DEPLOY_MANIFEST_NAME);
+          let manifest = null;
+          try {
+            manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+          } catch {
+            // none
+          }
+          if (manifest?.modDirName && isSafeModName(manifest.modDirName)) {
+            const modFolder = path.join(absDir, manifest.modDirName);
+            await fs.rm(modFolder, { recursive: true, force: true });
+            removedFiles.push(`${manifest.modDirName}/`);
+          }
+          await fs.rm(manifestPath, { force: true });
+        } else if (def.engine === 'sage') {
+          const iniRoot = path.join(absDir, 'Data', 'INI');
+          const manifestPath = path.join(iniRoot, DEPLOY_MANIFEST_NAME);
+          const backupRoot = path.join(iniRoot, DEPLOY_BACKUP_DIR);
+          let manifest = null;
+          try {
+            manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+          } catch {
+            // none
+          }
+
+          for (const rel of manifest?.files || []) {
+            const normRel = rel.replace(/\\/g, '/');
+            if (!isSafeRelIniPath(normRel) || !/^data\/ini\//i.test(normRel)) continue;
+            const outPath = path.resolve(absDir, normRel);
+            if (!outPath.startsWith(iniRoot + path.sep)) continue;
+            const bakPath = path.join(backupRoot, normRel.slice('Data/INI/'.length));
+            try {
+              const bakBytes = await fs.readFile(bakPath);
+              await fs.writeFile(outPath, bakBytes);
+              restoredFiles.push(normRel);
+            } catch {
+              try {
+                await fs.unlink(outPath);
+                removedFiles.push(normRel);
+              } catch {
+                // already absent
+              }
+            }
+          }
+          await fs.rm(manifestPath, { force: true });
+          await fs.rm(backupRoot, { recursive: true, force: true });
+          // Clean up empty subdirectories inside Data/INI (and Data/INI itself if now empty)
+          for (const sub of ['Object', 'Default', '']) {
+            try {
+              const d = sub ? path.join(iniRoot, sub) : iniRoot;
+              const rem = await fs.readdir(d);
+              if (rem.length === 0) await fs.rmdir(d);
+            } catch {
+              // non-empty or missing
+            }
+          }
+        } else {
+          // Classic RA1 / TS / RA2 / YR
+          const manifestPath = path.join(absDir, DEPLOY_MANIFEST_NAME);
+          const backupRoot = path.join(absDir, DEPLOY_BACKUP_DIR);
+          let manifest = null;
+          try {
+            manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
+          } catch {
+            // none
+          }
+
+          const targets = new Set();
+          for (const f of manifest?.files || []) targets.add(f);
+          // Also remove known loose rules override INIs (e.g. Rules.ini / rulesmd.ini) if present
+          try {
+            const entries = await fs.readdir(absDir);
+            const known = new Set(KNOWN_LOOSE_RULES_BY_GAME[gameId] || []);
+            for (const e of entries) {
+              if (known.has(e.toLowerCase())) targets.add(e);
+            }
+          } catch {
+            // ignore
+          }
+
+          for (const fname of targets) {
+            if (!isSafeIniName(fname) || RESERVED_CONFIG_NAMES.has(fname.toLowerCase())) continue;
+            const outPath = path.join(absDir, fname);
+            const bakPath = path.join(backupRoot, fname);
+            try {
+              const bakBytes = await fs.readFile(bakPath);
+              await fs.writeFile(outPath, bakBytes);
+              restoredFiles.push(fname);
+            } catch {
+              try {
+                await fs.unlink(outPath);
+                removedFiles.push(fname);
+              } catch {
+                // already absent
+              }
+            }
+          }
+          await fs.rm(manifestPath, { force: true });
+          await fs.rm(backupRoot, { recursive: true, force: true });
+        }
+
+        const status = await readDeployStatus(def, absDir, sanitizeDisplayPaths);
+        return sendJson(res, 200, {
+          ok: true,
+          removedFiles,
+          restoredFiles,
+          status,
+        });
       }
 
       // --- Game Configuration INIs (REDALERT.INI, SUN.INI, RA2.INI, RA2MD.INI, ddraw.ini, Options.ini) ---

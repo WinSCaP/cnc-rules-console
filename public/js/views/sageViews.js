@@ -1039,21 +1039,47 @@ export function renderSagePresetsView(container, ctx) {
 export function renderSageDiffView(container, ctx) {
   const diffs = ctx.allDiffs;
   const dirtyFiles = Array.from(new Set(diffs.map((d) => d.file)));
+  const dep = ctx.deployStatus || {};
+  const depFiles = dep.looseRuleFiles?.length ? dep.looseRuleFiles : dep.files || [];
 
   container.innerHTML = `
     <div class="view-header">
       <div>
         <h2>Mods, Diff &amp; Export (${escapeHtml(ctx.profile.name)})</h2>
-        <p class="view-subtitle">🔒 Originals are read-only. Save Mod writes modified files preserving exact <code>Data/INI/...</code> folder structure inside <code>mods/${escapeHtml(ctx.profile.id)}/</code>.</p>
+        <p class="view-subtitle">🔒 Originals are read-only. Save Mod writes to <code>mods/${escapeHtml(ctx.profile.id)}/</code> or apply directly into your game's <code>Data/INI/</code> folder with 1-click Reset to Vanilla.</p>
       </div>
       <div class="btn-group">
         <button class="btn btn-primary btn-sm" id="btn-save-mod-here">Save Mod "${escapeHtml(ctx.modName)}"</button>
-        <button class="btn btn-sm" id="btn-revert-all" ${diffs.length === 0 ? 'disabled' : ''}>Reset to Original</button>
+        <button class="btn btn-sm" id="btn-revert-all" ${diffs.length === 0 ? 'disabled' : ''}>Reset Edits</button>
       </div>
     </div>
 
-    <div class="panel" style="border-color:rgba(34,197,94,0.4);background:rgba(34,197,94,0.06)">
-      <b>How to play your Generals / Zero Hour mod:</b> Save your mod, then copy the generated <code>Data/</code> folder from <code>mods/${escapeHtml(ctx.profile.id)}/${escapeHtml(ctx.modName)}/</code> into your Steam game directory. Delete <code>Data/INI/</code> anytime to revert cleanly to the original <code>.big</code> archives!
+    <!-- Live Game Folder Deployment (Apply Data/INI & Reset to Vanilla) -->
+    <div class="panel" style="border-color:${dep.deployed ? 'rgba(34,197,94,0.55)' : 'var(--border)'};background:${dep.deployed ? 'rgba(34,197,94,0.07)' : 'var(--bg-panel)'}">
+      <div class="panel-title">
+        <span>🚀 Live Game Folder — Apply Data/INI &amp; Reset to Vanilla</span>
+        <span class="tag ${dep.deployed ? 'tag-modified' : 'tag-none'}">
+          ${dep.deployed ? `LIVE: ${escapeHtml(dep.modName || 'Active Mod')} (${depFiles.length} file${depFiles.length === 1 ? '' : 's'})` : 'VANILLA (No deployed Data/INI files)'}
+        </span>
+      </div>
+      <p class="view-subtitle" style="margin-bottom:8px">
+        Deploys only your modified <code>Data/INI/...</code> files directly into your <b>${escapeHtml(ctx.profile.name)}</b> folder so they override <code>.big</code> archives immediately. <b>Reset Game to Vanilla</b> removes only the deployed INI files cleanly.
+      </p>
+      <div class="inline-flex" style="width:100%;flex-wrap:wrap">
+        <input type="text" id="deploy-dir-input" class="mono-input" style="flex:1;min-width:260px"
+          value="${escapeHtml(dep.customDir || dep.targetDir || '')}"
+          placeholder="Auto-detected Steam Generals / Zero Hour folder..." />
+        <button class="btn btn-sm" id="btn-deploy-check">Check Status</button>
+        <button class="btn btn-success btn-sm" id="btn-deploy-apply" ${diffs.length === 0 ? 'disabled' : ''}>🚀 Apply ${dirtyFiles.length} File${dirtyFiles.length === 1 ? '' : 's'} to Game</button>
+        <button class="btn btn-sm" id="btn-deploy-reset" style="border-color:rgba(239,68,68,0.55);color:#fca5a5" ${!dep.deployed && !dep.targetDir ? 'disabled' : ''}>🧹 Reset Game to Vanilla</button>
+      </div>
+      ${
+        dep.deployed
+          ? `<div style="font-size:11px;color:#86efac;margin-top:6px">
+              Deployed file(s): <code>${escapeHtml(depFiles.join(', '))}</code>${dep.deployedAt ? ` · Applied ${escapeHtml(dep.deployedAt.replace('T', ' ').slice(0, 19))}` : ''}
+            </div>`
+          : ''
+      }
     </div>
 
     <div class="panel">
@@ -1109,6 +1135,18 @@ export function renderSageDiffView(container, ctx) {
     </div>
   `;
 
+  container.querySelector('#btn-deploy-check')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.loadDeployStatus(dir, true);
+  });
+  container.querySelector('#btn-deploy-apply')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.deployToGame(dir);
+  });
+  container.querySelector('#btn-deploy-reset')?.addEventListener('click', () => {
+    const dir = container.querySelector('#deploy-dir-input').value.trim();
+    ctx.resetGameToVanilla(dir);
+  });
   container.querySelector('#btn-set-mix-dir')?.addEventListener('click', () => ctx.setMixDir(container.querySelector('#mix-dir-input').value.trim()));
   container.querySelector('#btn-auto-mix-dir')?.addEventListener('click', () => ctx.autoDetectMixDir());
   container.querySelector('#btn-clear-mix-dir')?.addEventListener('click', () => ctx.setMixDir(''));
