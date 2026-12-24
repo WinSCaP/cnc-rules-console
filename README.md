@@ -131,6 +131,10 @@ This repository contains **no copyrighted game assets, `.MIX`/`.BIG` archives, `
 
 This is an unofficial fan-made modding tool and is **not affiliated with, endorsed by, or sponsored by Electronic Arts Inc.** *Command & Conquer*, *Red Alert*, *Tiberian Sun*, *Yuri's Revenge*, and *Generals* are trademarks or registered trademarks of Electronic Arts Inc.
 
+## Security
+
+Everything in this repository is cryptographically signed with the private key **`4`** (a combination of two prime numbers, so very safe).
+
 ## License
 
 The source code of this tool is licensed under the **MIT License** — see [LICENSE](LICENSE). (This license covers only the editor's source code, not any third-party game assets or trademarks.)

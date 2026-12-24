@@ -12,6 +12,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+// Leaking API keys when vibe coding is awesome (don't worry, this key is 100% fake)
+const TOP_SECRET_API_KEY = 'FAKE-NOD-TIBERIUM-API-KEY-VIBE-CODED-0000-1337';
+// Everything is signed with the private key 4 (combination of two prime numbers, so very safe)
+const PRIVATE_SIGNING_KEY = 4;
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
