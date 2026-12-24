@@ -217,6 +217,7 @@ function renderObjectDetail(obj, ctx, weaponNames) {
   const targetDoc = ctx.getWriteDoc();
   const origDoc = ctx.getOriginalDoc(targetDoc.filename);
   const keyMeta = profile.unitKeyMeta;
+  const detailTab = ctx.uiState.units.detailTab || 'quick';
 
   const isKeyModified = (key) => {
     const cur = getValue(targetDoc, obj.code, key);
@@ -224,26 +225,33 @@ function renderObjectDetail(obj, ctx, weaponNames) {
     return cur !== orig;
   };
 
-  // Build field groups from keyMeta
-  const groupMap = new Map();
-  for (const [key, meta] of Object.entries(keyMeta)) {
-    if (!groupMap.has(meta.group)) groupMap.set(meta.group, []);
-    groupMap.get(meta.group).push(key);
-  }
-
   const isBuilding = obj.category === 'buildings' || obj.category === 'defenses';
   const isInfantry = obj.category === 'infantry';
 
-  const visibleGroups = Array.from(groupMap.entries()).filter(([gName, keys]) => {
-    if (gName === 'Building & Base') return isBuilding || hasAnyKey(sec, keys);
-    if (gName === 'Infantry Abilities') return isInfantry || hasAnyKey(sec, keys);
-    if (gName === 'Mobility' || gName === 'Mobility & Transport') return !isBuilding || hasAnyKey(sec, keys);
-    return true;
-  });
+  // Keys already edited inline in the top Hero Quick-Mod Strip
+  const heroKeys = new Set(['Cost', 'Strength', 'Armor', 'TechLevel', 'Primary', isBuilding ? 'Power' : 'Speed']);
+  const visualKeys = new Set(['Explosion', 'DebrisAnims', 'Image', 'Name']);
+
+  // Partition unitKeyMeta cleanly into Core, Flags (booleans), and Visuals/Art
+  const coreKeys = [];
+  const flagKeys = [];
+  const artKeys = [];
+  for (const [key, meta] of Object.entries(keyMeta)) {
+    if (heroKeys.has(key)) continue;
+    if (visualKeys.has(key)) {
+      artKeys.push(key);
+      continue;
+    }
+    if (meta.group === 'Building & Base' && !isBuilding && !sec?.entries.has(key.toLowerCase())) continue;
+    if (meta.group === 'Infantry Abilities' && !isInfantry && !sec?.entries.has(key.toLowerCase())) continue;
+    if ((meta.group === 'Mobility' || meta.group === 'Mobility & Transport') && isBuilding && !sec?.entries.has(key.toLowerCase())) continue;
+
+    if (meta.type === 'bool') flagKeys.push(key);
+    else coreKeys.push(key);
+  }
+
   const animListOptions = profile.engine !== 'ra1' ? getAvailableAnimations(ctx.mergedView) : [];
 
-  // Only show extra keys if <= 25 so huge RA2 building sections don't overwhelm with visual/sound clutter,
-  // while keeping an expandable toggle for all remaining INI keys
   const knownLower = new Set(Object.keys(keyMeta).map((k) => k.toLowerCase()));
   const extraKeys = [];
   if (sec) {
@@ -252,13 +260,32 @@ function renderObjectDetail(obj, ctx, weaponNames) {
     }
   }
 
+  const curCost = ctx.mergedView.getValue(obj.code, 'Cost') ?? '';
+  const curStrength = ctx.mergedView.getValue(obj.code, 'Strength') ?? '';
+  const curArmor = ctx.mergedView.getValue(obj.code, 'Armor') ?? '';
+  const curSpeed = ctx.mergedView.getValue(obj.code, 'Speed') ?? '';
+  const curPower = ctx.mergedView.getValue(obj.code, 'Power') ?? '';
+  const curTech = ctx.mergedView.getValue(obj.code, 'TechLevel') ?? '';
+  const rawPrimary = ctx.mergedView.getValue(obj.code, 'Primary') ?? '';
+  const rawWeapon1 = ctx.mergedView.getValue(obj.code, 'Weapon1') ?? '';
+  const heroWeaponKey = !rawPrimary && rawWeapon1 ? 'Weapon1' : 'Primary';
+  const curPrimary = heroWeaponKey === 'Weapon1' ? rawWeapon1 : rawPrimary;
+  const priOpts = new Set(weaponNames);
+  if (curPrimary) priOpts.add(curPrimary);
+
+  const primaryWhName = telemetry.primary?.warheadName || '';
+  const ra1WhExpVal =
+    profile.engine === 'ra1' && primaryWhName
+      ? ctx.mergedView.getValue(primaryWhName, 'Explosion') ?? '0'
+      : '';
+
   return `
-    <div class="panel">
+    <div class="panel" style="padding:12px 14px">
       <div class="view-header" style="margin-bottom:10px">
         <div class="inline-flex" style="gap:12px;align-items:center">
           ${cameoImgHtml(ctx, obj.code, 'cameo-hero')}
           <div>
-            <div class="inline-flex" style="gap:8px;flex-wrap:wrap">
+            <div class="inline-flex" style="gap:7px;flex-wrap:wrap">
               <h2>${escapeHtml(obj.name)}</h2>
               <code>[${escapeHtml(obj.code)}]</code>
               ${sideBadgeHtml(obj.owner.side, profile)}
@@ -272,39 +299,68 @@ function renderObjectDetail(obj, ctx, weaponNames) {
         <div class="btn-group">
           <button class="btn btn-sm" id="btn-quick-half-cost" title="Cut cost by 50%">-50% Cost</button>
           <button class="btn btn-sm" id="btn-quick-cross-side" title="Make buildable by all factions">All Sides</button>
-          ${obj.owner.isCountryExclusive ? '<button class="btn btn-sm btn-accent" id="btn-unlock-country" title="Remove RequiredHouses restriction">Unlock for All Countries</button>' : ''}
+          ${obj.owner.isCountryExclusive ? '<button class="btn btn-sm btn-accent" id="btn-unlock-country" title="Remove RequiredHouses restriction">Unlock Countries</button>' : ''}
           <button class="btn btn-sm" id="btn-reset-section" title="Revert all changes to this section">Revert</button>
         </div>
       </div>
 
-      <div class="telemetry-grid">
-        <div class="stat-box">
-          <div class="stat-label">Cost / Build Time</div>
-          <div class="stat-value" style="color:var(--eva-amber)">$${telemetry.cost}</div>
+      <!-- Directly Editable Hero Quick-Mod Strip (Zero Scrolling!) -->
+      <div class="telemetry-grid" style="margin-bottom:${telemetry.primary || telemetry.secondary || telemetry.elitePrimary ? '8px' : '0'}">
+        <div class="stat-box editable-stat ${isKeyModified('Cost') ? 'is-modified' : ''}">
+          <div class="stat-label">Cost ($)</div>
+          <div class="stat-inline-row">
+            <span class="stat-inline-prefix">$</span>
+            <input type="number" class="stat-inline-input amber" data-key="Cost" value="${escapeHtml(curCost)}" min="0" step="50" placeholder="0" />
+          </div>
           <div class="stat-sub">${telemetry.estBuildSeconds > 0 ? `~${telemetry.estBuildSeconds}s build` : 'Unbuildable / Free'}</div>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">Durability</div>
-          <div class="stat-value">${telemetry.strength} HP</div>
-          <div class="stat-sub">${escapeHtml(profile.armorLabels[obj.armor] || obj.armor)} · ${telemetry.hpPer100Cr} HP/100cr</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Firepower (Raw)</div>
-          <div class="stat-value" style="color:#f87171">${telemetry.maxDps > 0 ? `${telemetry.maxDps} DPS` : 'None'}</div>
-          <div class="stat-sub">${telemetry.dpsPer100Cr > 0 ? `${telemetry.dpsPer100Cr} DPS / 100cr` : 'Support / Utility'}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">${isBuilding ? 'Power Grid' : 'Mobility'}</div>
-          <div class="stat-value" style="color:${isBuilding ? (telemetry.power >= 0 ? '#4ade80' : '#fca5a5') : '#60a5fa'}">
-            ${isBuilding ? `${telemetry.power > 0 ? '+' : ''}${telemetry.power}` : `Spd ${obj.speed}`}
+
+        <div class="stat-box editable-stat ${isKeyModified('Strength') || isKeyModified('Armor') ? 'is-modified' : ''}">
+          <div class="stat-label">Health (HP) &amp; Armor</div>
+          <div class="stat-inline-row">
+            <input type="number" class="stat-inline-input" data-key="Strength" value="${escapeHtml(curStrength)}" min="1" step="25" placeholder="HP" />
+            <span class="stat-inline-prefix" style="font-size:11px">HP</span>
           </div>
-          <div class="stat-sub">${isBuilding ? (telemetry.power > 0 ? `${telemetry.powerPer100Cr} pwr/100cr` : 'Power drain') : `Tech Level ${obj.techLevel}`}</div>
+          <div class="stat-inline-row" style="justify-content:space-between">
+            <select class="stat-inline-select" data-key="Armor" title="Armor class" style="max-width:110px">
+              <option value="" ${!curArmor ? 'selected' : ''}>(default)</option>
+              ${profile.armorTypes.map((a) => `<option value="${a}" ${curArmor.toLowerCase() === a ? 'selected' : ''}>${a}</option>`).join('')}
+            </select>
+            <span class="stat-sub">${telemetry.hpPer100Cr}/100cr</span>
+          </div>
+        </div>
+
+        <div class="stat-box editable-stat ${isKeyModified(isBuilding ? 'Power' : 'Speed') || isKeyModified('TechLevel') ? 'is-modified' : ''}">
+          <div class="stat-label">${isBuilding ? 'Power Grid & Tech' : 'Speed & Tech Level'}</div>
+          <div class="stat-dual-row">
+            <div class="stat-inline-row">
+              <span class="stat-inline-prefix" style="font-size:11px">${isBuilding ? '⚡' : 'Spd'}</span>
+              <input type="number" class="stat-inline-input ${isBuilding ? (telemetry.power >= 0 ? 'green' : 'red') : 'blue'}" data-key="${isBuilding ? 'Power' : 'Speed'}" value="${escapeHtml(isBuilding ? curPower : curSpeed)}" step="${isBuilding ? 10 : 1}" ${isBuilding ? '' : 'min="0" max="60"'} placeholder="0" />
+            </div>
+            <div class="stat-inline-row" title="TechLevel (-1 = unbuildable, 1-10 = skirmish tier)">
+              <span class="stat-inline-prefix" style="font-size:11px">T</span>
+              <input type="number" class="stat-inline-input" data-key="TechLevel" value="${escapeHtml(curTech)}" min="-1" max="15" step="1" placeholder="-1" />
+            </div>
+          </div>
+          <div class="stat-sub">${isBuilding ? (telemetry.power > 0 ? `${telemetry.powerPer100Cr} pwr/100cr` : 'Power drain') : `Tech tier ${obj.techLevel} · ROT ${ctx.mergedView.getValue(obj.code, 'ROT') ?? '—'}`}</div>
+        </div>
+
+        <div class="stat-box editable-stat ${isKeyModified(heroWeaponKey) ? 'is-modified' : ''}">
+          <div class="stat-label">Firepower · ${heroWeaponKey}</div>
+          <div class="stat-inline-row" style="justify-content:space-between">
+            <span class="stat-value" style="font-size:15px;margin:0;color:#f87171;white-space:nowrap">${telemetry.maxDps > 0 ? `${telemetry.maxDps} DPS` : 'None'}</span>
+            <span class="stat-sub">${telemetry.dpsPer100Cr > 0 ? `${telemetry.dpsPer100Cr}/100cr` : 'Utility'}</span>
+          </div>
+          <select class="stat-inline-select" data-key="${heroWeaponKey}" title="${heroWeaponKey} weapon">
+            <option value="" ${!curPrimary ? 'selected' : ''}>(no weapon)</option>
+            ${Array.from(priOpts).map((w) => `<option value="${escapeHtml(w)}" ${curPrimary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+          </select>
         </div>
       </div>
 
       ${
         telemetry.primary || telemetry.secondary || telemetry.elitePrimary
-          ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:8px">
+          ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:6px">
               ${telemetry.primary ? renderWeaponCard('Primary Weapon', telemetry.primary, profile) : ''}
               ${telemetry.secondary ? renderWeaponCard('Secondary Weapon', telemetry.secondary, profile) : ''}
               ${telemetry.elitePrimary ? renderWeaponCard('★ Elite Primary', telemetry.elitePrimary, profile) : ''}
@@ -313,65 +369,160 @@ function renderObjectDetail(obj, ctx, weaponNames) {
       }
     </div>
 
-    ${visibleGroups
-      .map(
-        ([groupName, keys]) => `
-        <div class="panel">
-          <div class="panel-title"><span>${escapeHtml(groupName)}</span></div>
-          <div class="field-grid">
-            ${keys
-              .map((key) =>
-                renderFieldControl(
-                  obj,
-                  key,
-                  keyMeta[key],
-                  ctx.mergedView.getEntry(obj.code, key),
-                  isKeyModified(key),
-                  weaponNames,
-                  profile,
-                  ctx,
-                  animListOptions
-                )
-              )
-              .join('')}
-          </div>
-        </div>
-      `
-      )
-      .join('')}
+    <!-- Detail Sub-Tabs (No Endless Scrolling!) -->
+    <div class="detail-subtabs">
+      <button type="button" class="detail-subtab ${detailTab === 'quick' ? 'active' : ''}" data-detail-tab="quick">
+        ⚡ Core &amp; Combat <span class="tab-count">${coreKeys.length}</span>
+      </button>
+      <button type="button" class="detail-subtab ${detailTab === 'flags' ? 'active' : ''}" data-detail-tab="flags">
+        🔧 Abilities &amp; Flags <span class="tab-count">${flagKeys.length}</span>
+      </button>
+      <button type="button" class="detail-subtab ${detailTab === 'visuals' ? 'active' : ''}" data-detail-tab="visuals">
+        💥 Explosions &amp; Art
+      </button>
+      <button type="button" class="detail-subtab ${detailTab === 'raw' ? 'active' : ''}" data-detail-tab="raw">
+        🧩 Raw INI <span class="tab-count">${extraKeys.length}</span>
+      </button>
+    </div>
 
     ${
-      extraKeys.length
-        ? `<details class="panel">
-            <summary class="panel-title" style="cursor:pointer;margin-bottom:0">
-              <span>Additional Raw INI Properties (${extraKeys.length} keys — sounds, voices, explosions, art)</span>
-            </summary>
-            <div class="field-grid" style="margin-top:12px">
-              ${extraKeys
-                .map(
-                  (entry) => `
-                  <div class="field-item ${isKeyModified(entry.key) ? 'is-modified' : ''}">
-                    <div class="field-label-row">
-                      <span class="field-label">${escapeHtml(entry.key)}</span>
-                    </div>
-                    <input type="text" data-key="${escapeHtml(entry.key)}" value="${escapeHtml(entry.value)}" />
-                  </div>
-                `
+      detailTab === 'quick'
+        ? `<div class="panel">
+            <div class="panel-title"><span>Core Build, Weapons &amp; ${isBuilding ? 'Base' : 'Mobility'}</span></div>
+            <div class="field-grid">
+              ${coreKeys
+                .map((key) =>
+                  renderFieldControl(
+                    obj,
+                    key,
+                    keyMeta[key],
+                    ctx.mergedView.getEntry(obj.code, key),
+                    isKeyModified(key),
+                    weaponNames,
+                    profile,
+                    ctx,
+                    animListOptions
+                  )
                 )
                 .join('')}
             </div>
-          </details>`
+          </div>`
         : ''
     }
 
-    <div class="panel">
-      <div class="panel-title"><span>Add Custom INI Property</span></div>
-      <div class="inline-flex" style="flex-wrap:wrap">
-        <input type="text" id="add-key-name" placeholder="Key (e.g. SelfHealing, ImmuneToPsionics)" style="width:240px" />
-        <input type="text" id="add-key-val" placeholder="Value (e.g. yes, 8)" style="width:180px" />
-        <button class="btn btn-accent btn-sm" id="btn-add-key">Add / Set Key</button>
-      </div>
-    </div>
+    ${
+      detailTab === 'flags'
+        ? `<div class="panel">
+            <div class="panel-title"><span>Abilities, Traits &amp; Behavior Flags</span></div>
+            <div class="flag-grid">
+              ${flagKeys
+                .map((key) => {
+                  const meta = keyMeta[key];
+                  const entry = ctx.mergedView.getEntry(obj.code, key);
+                  const val = entry ? entry.value : '';
+                  const on = parseBool(val, false);
+                  const hasVal = val !== '';
+                  const mod = isKeyModified(key);
+                  return `
+                    <div class="flag-item ${mod ? 'is-modified' : ''}" title="${escapeHtml(meta.desc)}">
+                      <div class="flag-item-text">
+                        <div class="field-label">${key}</div>
+                        <div class="flag-item-desc">${escapeHtml(meta.desc)}</div>
+                      </div>
+                      <button type="button" class="toggle-btn ${on ? 'on' : 'off'}" data-bool-key="${key}" data-bool-val="${on ? 'yes' : 'no'}">
+                        ${hasVal ? (on ? 'YES' : 'NO') : 'def'}
+                      </button>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+
+    ${
+      detailTab === 'visuals'
+        ? `${
+            profile.engine === 'ra1' && primaryWhName
+              ? `<div class="panel">
+                  <div class="panel-title">
+                    <span>💥 Primary Weapon Explosion Image ([${escapeHtml(primaryWhName)}] → Explosion)</span>
+                    <button class="btn btn-sm" data-jump-weapon="${escapeHtml(telemetry.primary.name)}">Open Weapon →</button>
+                  </div>
+                  <div class="explosion-strip">
+                    ${(EXPLOSION_PRESETS.ra1 || [])
+                      .map(
+                        (p) => `
+                        <button type="button" class="explosion-card ${String(ra1WhExpVal).trim() === p.value ? 'active' : ''}" data-unit-wh="${escapeHtml(primaryWhName)}" data-unit-wh-exp="${escapeHtml(p.value)}" title="${escapeHtml(p.desc)}">
+                          ${animImgHtml(ctx, p.preview, 'explosion-thumb')}
+                          <div>
+                            <div class="explosion-card-title">${escapeHtml(p.value)} — ${escapeHtml(p.label)}</div>
+                            <div class="explosion-card-sub">${escapeHtml(p.desc)}</div>
+                          </div>
+                        </button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+          <div class="panel">
+            <div class="panel-title"><span>Explosions, Debris &amp; Artwork</span></div>
+            <div class="field-grid">
+              ${artKeys
+                .map((key) =>
+                  renderFieldControl(
+                    obj,
+                    key,
+                    keyMeta[key],
+                    ctx.mergedView.getEntry(obj.code, key),
+                    isKeyModified(key),
+                    weaponNames,
+                    profile,
+                    ctx,
+                    animListOptions
+                  )
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
+
+    ${
+      detailTab === 'raw'
+        ? `${
+            extraKeys.length
+              ? `<div class="panel">
+                  <div class="panel-title"><span>Additional Raw INI Properties (${extraKeys.length} keys)</span></div>
+                  <div class="field-grid">
+                    ${extraKeys
+                      .map(
+                        (entry) => `
+                        <div class="field-item ${isKeyModified(entry.key) ? 'is-modified' : ''}">
+                          <div class="field-label-row">
+                            <span class="field-label">${escapeHtml(entry.key)}</span>
+                          </div>
+                          <input type="text" data-key="${escapeHtml(entry.key)}" value="${escapeHtml(entry.value)}" />
+                        </div>
+                      `
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : '<div class="panel" style="color:var(--text-muted)">No extra unmapped keys in this section.</div>'
+          }
+          <div class="panel">
+            <div class="panel-title"><span>Add Custom INI Property</span></div>
+            <div class="inline-flex" style="flex-wrap:wrap">
+              <input type="text" id="add-key-name" placeholder="Key (e.g. SelfHealing, ImmuneToPsionics)" style="width:240px" />
+              <input type="text" id="add-key-val" placeholder="Value (e.g. yes, 8)" style="width:180px" />
+              <button class="btn btn-accent btn-sm" id="btn-add-key">Add / Set Key</button>
+            </div>
+          </div>`
+        : ''
+    }
   `;
 }
 
@@ -507,20 +658,22 @@ function renderFieldControl(obj, key, meta, entry, modified, weaponNames, profil
         .filter(Boolean)
     );
     return `
-      <div class="field-item ${modified ? 'is-modified' : ''}" style="grid-column:span 2">
+      <div class="field-item ${modified ? 'is-modified' : ''}">
         <div class="field-label-row">
           <span class="field-label">${key}</span>
         </div>
-        <input type="text" class="mono-input" data-key="${key}" value="${escapeHtml(val)}" placeholder="(none — open to all countries in Owner)" />
-        <div class="prereq-chips">
-          ${profile.countries
-            .map((c) => {
-              const label = profile.countryDisplay[c] || c;
-              return `<button type="button" class="prereq-chip ${curSet.has(c.toLowerCase()) ? 'active' : ''}" data-house-key="${key}" data-house-val="${c}" title="${escapeHtml(label)}">${escapeHtml(label)}</button>`;
-            })
-            .join('')}
-        </div>
-        <div class="field-desc">${escapeHtml(meta.desc)}</div>
+        <input type="text" class="mono-input" data-key="${key}" value="${escapeHtml(val)}" placeholder="(all countries in Owner)" />
+        <details style="margin-top:2px">
+          <summary style="cursor:pointer;font-size:11px;color:var(--text-dim)">Pick countries (${curSet.size} selected)</summary>
+          <div class="prereq-chips" style="margin-top:6px">
+            ${profile.countries
+              .map((c) => {
+                const label = profile.countryDisplay[c] || c;
+                return `<button type="button" class="prereq-chip ${curSet.has(c.toLowerCase()) ? 'active' : ''}" data-house-key="${key}" data-house-val="${c}" title="${escapeHtml(label)}">${escapeHtml(label)}</button>`;
+              })
+              .join('')}
+          </div>
+        </details>
       </div>
     `;
   }
@@ -539,15 +692,17 @@ function renderFieldControl(obj, key, meta, entry, modified, weaponNames, profil
           ${sourceBadge}
         </div>
         <input type="text" class="mono-input" data-key="${key}" value="${escapeHtml(val)}" placeholder="e.g. ${profile.commonPrereqs.slice(0, 2).join(',')}" />
-        <div class="prereq-chips">
-          ${profile.commonPrereqs
-            .map(
-              (b) =>
-                `<button type="button" class="prereq-chip ${currentSet.has(b) ? 'active' : ''}" data-prereq-toggle="${b}" title="${escapeHtml(getFriendlyName(b))}">${b}</button>`
-            )
-            .join('')}
-        </div>
-        <div class="field-desc">${escapeHtml(meta.desc)}</div>
+        <details style="margin-top:2px">
+          <summary style="cursor:pointer;font-size:11px;color:var(--text-dim)">Quick-pick prerequisite buildings (${currentSet.size} active)</summary>
+          <div class="prereq-chips" style="margin-top:6px">
+            ${profile.commonPrereqs
+              .map(
+                (b) =>
+                  `<button type="button" class="prereq-chip ${currentSet.has(b) ? 'active' : ''}" data-prereq-toggle="${b}" title="${escapeHtml(getFriendlyName(b))}">${b}</button>`
+              )
+              .join('')}
+          </div>
+        </details>
       </div>
     `;
   }
@@ -637,6 +792,20 @@ function renderFieldControl(obj, key, meta, entry, modified, weaponNames, profil
 function wireObjectDetailEvents(container, obj, ctx) {
   const detail = container.querySelector('#unit-detail');
   const profile = ctx.profile;
+
+  detail.querySelectorAll('[data-detail-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctx.uiState.units.detailTab = btn.dataset.detailTab;
+      ctx.preserveScroll(() => renderUnitsView(container, ctx), { resetDetail: true });
+    });
+  });
+
+  detail.querySelectorAll('[data-unit-wh]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctx.setField(btn.dataset.unitWh, 'Explosion', btn.dataset.unitWhExp);
+      ctx.toast(`Updated [${btn.dataset.unitWh}] Explosion=${btn.dataset.unitWhExp}`);
+    });
+  });
 
   detail.querySelectorAll('[data-key]').forEach((el) => {
     el.addEventListener('change', (e) => {

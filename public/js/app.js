@@ -71,6 +71,7 @@ const state = {
       buildableOnly: true,
       modifiedOnly: false,
       selected: '4TNK',
+      detailTab: 'quick',
     },
     bulk: {
       sideFilter: 'allies_only',

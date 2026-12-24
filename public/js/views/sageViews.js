@@ -227,9 +227,13 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
   const secWpn = obj.secondary ? idx.weaponMap.get(obj.secondary.toLowerCase())?.stats : null;
   const maxDps = Math.max(priWpn?.dps || 0, secWpn?.dps || 0);
   const hpPer100 = obj.cost > 0 ? +((obj.maxHealth / obj.cost) * 100).toFixed(1) : 0;
+  const detailTab = ['quick', 'visuals', 'extra'].includes(ctx.uiState.units.detailTab)
+    ? ctx.uiState.units.detailTab
+    : 'quick';
+  const isPowerObj = obj.energy !== 0 || obj.category === 'buildings';
 
   return `
-    <div class="panel">
+    <div class="panel" style="padding:12px 14px">
       <div class="view-header" style="margin-bottom:10px">
         <div class="inline-flex" style="gap:12px;align-items:center">
           ${sageCameoHtml(ctx, obj.portrait, 'cameo-hero')}
@@ -250,34 +254,68 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
         </div>
       </div>
 
-      <div class="telemetry-grid">
-        <div class="stat-box">
-          <div class="stat-label">Build Cost &amp; Time</div>
-          <div class="stat-value" style="color:var(--eva-amber)">$${obj.cost}</div>
-          <div class="stat-sub">${obj.buildTime}s build time</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Health &amp; Armor</div>
-          <div class="stat-value">${Math.round(obj.maxHealth)} HP</div>
-          <div class="stat-sub">${escapeHtml(obj.armorName || 'Default')} · ${hpPer100} HP/100cr</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Firepower (Raw)</div>
-          <div class="stat-value" style="color:#f87171">${maxDps > 0 ? `${maxDps} DPS` : 'None'}</div>
-          <div class="stat-sub">${escapeHtml(priWpn?.damageType || 'Support')}</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">${obj.energy !== 0 ? 'Power Grid' : 'Vision / Shroud'}</div>
-          <div class="stat-value" style="color:${obj.energy > 0 ? '#4ade80' : obj.energy < 0 ? '#fca5a5' : '#60a5fa'}">
-            ${obj.energy !== 0 ? `${obj.energy > 0 ? '+' : ''}${obj.energy}` : `${obj.vision} / ${obj.shroud}`}
+      <!-- Directly Editable Hero Quick-Mod Strip -->
+      <div class="telemetry-grid" style="margin-bottom:${priWpn || secWpn ? '8px' : '0'}">
+        <div class="stat-box editable-stat">
+          <div class="stat-label">Cost ($) &amp; Build Time</div>
+          <div class="stat-dual-row">
+            <div class="stat-inline-row">
+              <span class="stat-inline-prefix">$</span>
+              <input type="number" class="stat-inline-input amber" data-sage-field="BuildCost" value="${escapeHtml(f.get('buildcost')?.value ?? '')}" min="0" step="50" placeholder="0" />
+            </div>
+            <div class="stat-inline-row" title="Build time in seconds">
+              <input type="number" class="stat-inline-input" data-sage-field="BuildTime" value="${escapeHtml(f.get('buildtime')?.value ?? '')}" min="0" step="0.5" placeholder="0" />
+              <span class="stat-inline-prefix" style="font-size:11px">s</span>
+            </div>
           </div>
-          <div class="stat-sub">${obj.energy !== 0 ? 'EnergyProduction' : 'Vision / Shroud range'}</div>
+          <div class="stat-sub">BuildCost · BuildTime</div>
+        </div>
+
+        <div class="stat-box editable-stat">
+          <div class="stat-label">Health (HP) &amp; Armor</div>
+          <div class="stat-inline-row">
+            <input type="number" class="stat-inline-input" data-sage-field="MaxHealth" value="${escapeHtml(obj.block.bodyHealth.maxHealth?.value ?? '')}" min="1" step="25" placeholder="HP" />
+            <span class="stat-inline-prefix" style="font-size:11px">HP</span>
+          </div>
+          <div class="stat-inline-row" style="justify-content:space-between">
+            <select class="stat-inline-select" data-sage-field="ArmorName" ${!obj.block.armorSet ? 'disabled' : ''} style="max-width:125px">
+              <option value="">(default)</option>
+              ${armorNames.map((a) => `<option value="${escapeHtml(a)}" ${obj.armorName.toLowerCase() === a.toLowerCase() ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+            </select>
+            <span class="stat-sub">${hpPer100}/100cr</span>
+          </div>
+        </div>
+
+        <div class="stat-box editable-stat">
+          <div class="stat-label">${isPowerObj ? 'Power Grid & Vision' : 'Vision & Shroud'}</div>
+          <div class="stat-dual-row">
+            <div class="stat-inline-row">
+              <span class="stat-inline-prefix" style="font-size:11px">${isPowerObj ? '⚡' : 'Vis'}</span>
+              <input type="number" class="stat-inline-input ${isPowerObj ? (obj.energy >= 0 ? 'green' : 'red') : 'blue'}" data-sage-field="${isPowerObj ? 'EnergyProduction' : 'VisionRange'}" value="${escapeHtml(isPowerObj ? (f.get('energyproduction')?.value ?? '') : (f.get('visionrange')?.value ?? ''))}" step="${isPowerObj ? 1 : 10}" placeholder="0" />
+            </div>
+            <div class="stat-inline-row" title="${isPowerObj ? 'VisionRange' : 'ShroudClearingRange'}">
+              <input type="number" class="stat-inline-input" data-sage-field="${isPowerObj ? 'VisionRange' : 'ShroudClearingRange'}" value="${escapeHtml(isPowerObj ? (f.get('visionrange')?.value ?? '') : (f.get('shroudclearingrange')?.value ?? ''))}" min="0" step="10" placeholder="0" />
+            </div>
+          </div>
+          <div class="stat-sub">${isPowerObj ? 'Energy · Vision' : 'Vision · Shroud range'}</div>
+        </div>
+
+        <div class="stat-box editable-stat">
+          <div class="stat-label">Firepower · Primary</div>
+          <div class="stat-inline-row" style="justify-content:space-between;gap:6px">
+            <span class="stat-value" style="font-size:15px;margin:0;color:#f87171;white-space:nowrap">${maxDps > 0 ? `${maxDps} DPS` : 'None'}</span>
+            <span class="stat-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escapeHtml(priWpn?.damageType || 'Support')}">${escapeHtml(priWpn?.damageType || 'Support')}</span>
+          </div>
+          <select class="stat-inline-select" data-sage-field="PrimaryWeapon" ${!obj.block.weapons.PRIMARY ? 'disabled' : ''}>
+            <option value="">(no weapon)</option>
+            ${weaponNames.map((w) => `<option value="${escapeHtml(w)}" ${obj.primary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+          </select>
         </div>
       </div>
 
       ${
         priWpn || secWpn
-          ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:8px">
+          ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:6px">
               ${priWpn ? renderSageWeaponMini('Primary Weapon', priWpn) : ''}
               ${secWpn ? renderSageWeaponMini('Secondary Weapon', secWpn) : ''}
             </div>`
@@ -285,81 +323,86 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
       }
     </div>
 
-    <div class="panel">
-      <div class="panel-title"><span>Core Stats &amp; Economy</span></div>
-      <div class="field-grid">
-        ${sageInputField('BuildCost', f.get('buildcost')?.value ?? '', 'number', 'Credit cost to build this object.', 'min="0" step="50"')}
-        ${sageInputField('BuildTime', f.get('buildtime')?.value ?? '', 'number', 'Production time in seconds.', 'min="0" step="0.5"')}
-        ${sageInputField('MaxHealth', obj.block.bodyHealth.maxHealth?.value ?? '', 'number', 'Hit points (updates both MaxHealth & InitialHealth).', 'min="1" step="25"')}
-        ${sageInputField('EnergyProduction', f.get('energyproduction')?.value ?? '', 'number', 'Power output (positive generates, negative consumes).', 'step="1"')}
-        ${sageInputField('VisionRange', f.get('visionrange')?.value ?? '', 'number', 'Attack & targeting scan radius.', 'min="0" step="10"')}
-        ${sageInputField('ShroudClearingRange', f.get('shroudclearingrange')?.value ?? '', 'number', 'Fog-of-war clearing radius.', 'min="0" step="10"')}
-        ${sageInputField('MaxSimultaneousOfType', f.get('maxsimultaneousoftype')?.value ?? '', 'number', 'Build limit per player (clear to remove limit).', 'min="0" step="1"')}
-        ${sageInputField('TransportSlotCount', f.get('transportslotcount')?.value ?? '', 'number', 'Slots occupied inside transports.', 'min="0" step="1"')}
-        ${sageInputField('Side', f.get('side')?.value ?? '', 'text', 'Owner faction / sub-general.')}
-        ${sageInputField('IsTrainable', f.get('istrainable')?.value ?? '', 'text', 'Can gain Veteran/Elite/Heroic ranks (Yes/No).')}
-        ${sageInputField('ExperienceValue', f.get('experiencevalue')?.value ?? '', 'text', 'XP granted when destroyed (4 rank levels).')}
-        ${sageInputField('ExperienceRequired', f.get('experiencerequired')?.value ?? '', 'text', 'XP needed to level up (4 rank levels).')}
-      </div>
+    <div class="detail-subtabs">
+      <button type="button" class="detail-subtab ${detailTab === 'quick' ? 'active' : ''}" data-sage-detail-tab="quick">
+        ⚡ Core &amp; Equipment
+      </button>
+      <button type="button" class="detail-subtab ${detailTab === 'visuals' ? 'active' : ''}" data-sage-detail-tab="visuals">
+        💥 Death Explosion FX
+      </button>
+      <button type="button" class="detail-subtab ${detailTab === 'extra' ? 'active' : ''}" data-sage-detail-tab="extra">
+        ⚙️ Veterancy &amp; Limits
+      </button>
     </div>
 
-    <div class="panel">
-      <div class="panel-title"><span>Combat Equipment (WeaponSet &amp; ArmorSet)</span></div>
-      <div class="field-grid">
-        <div class="field-item">
-          <span class="field-label">PrimaryWeapon</span>
-          <select data-sage-field="PrimaryWeapon" ${!obj.block.weapons.PRIMARY ? 'disabled' : ''}>
-            <option value="">(none)</option>
-            ${weaponNames.map((w) => `<option value="${escapeHtml(w)}" ${obj.primary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
-          </select>
-          <div class="field-desc">Primary weapon in default WeaponSet.</div>
-        </div>
-        <div class="field-item">
-          <span class="field-label">SecondaryWeapon</span>
-          <select data-sage-field="SecondaryWeapon" ${!obj.block.weapons.SECONDARY ? 'disabled' : ''}>
-            <option value="">(none)</option>
-            ${weaponNames.map((w) => `<option value="${escapeHtml(w)}" ${obj.secondary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
-          </select>
-          <div class="field-desc">Secondary weapon in default WeaponSet.</div>
-        </div>
-        <div class="field-item">
-          <span class="field-label">ArmorName</span>
-          <select data-sage-field="ArmorName" ${!obj.block.armorSet ? 'disabled' : ''}>
-            <option value="">(none)</option>
-            ${armorNames.map((a) => `<option value="${escapeHtml(a)}" ${obj.armorName.toLowerCase() === a.toLowerCase() ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
-          </select>
-          <div class="field-desc">Armor set in default ArmorSet (Armor.ini).</div>
-        </div>
-      </div>
-    </div>
+    ${
+      detailTab === 'quick'
+        ? `<div class="panel">
+            <div class="panel-title"><span>Core Attributes &amp; Weapons</span></div>
+            <div class="field-grid">
+              <div class="field-item">
+                <span class="field-label">SecondaryWeapon</span>
+                <select data-sage-field="SecondaryWeapon" ${!obj.block.weapons.SECONDARY ? 'disabled' : ''}>
+                  <option value="">(none)</option>
+                  ${weaponNames.map((w) => `<option value="${escapeHtml(w)}" ${obj.secondary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+                </select>
+                <div class="field-desc">Secondary weapon in default WeaponSet.</div>
+              </div>
+              ${sageInputField('Side', f.get('side')?.value ?? '', 'text', 'Owner faction / sub-general.')}
+              ${sageInputField('EnergyProduction', f.get('energyproduction')?.value ?? '', 'number', 'Power output (positive generates, negative consumes).', 'step="1"')}
+              ${sageInputField('VisionRange', f.get('visionrange')?.value ?? '', 'number', 'Attack & targeting scan radius.', 'min="0" step="10"')}
+              ${sageInputField('ShroudClearingRange', f.get('shroudclearingrange')?.value ?? '', 'number', 'Fog-of-war clearing radius.', 'min="0" step="10"')}
+              ${sageInputField('MaxSimultaneousOfType', f.get('maxsimultaneousoftype')?.value ?? '', 'number', 'Build limit per player (clear to remove limit).', 'min="0" step="1"')}
+            </div>
+          </div>`
+        : ''
+    }
 
-    <div class="panel">
-      <div class="panel-title"><span>💥 Death Explosion FX (FXListDie)</span></div>
-      <div class="field-grid">
-        <div class="field-item" style="grid-column:1 / -1">
-          <span class="field-label">DeathFX</span>
-          <input type="text" class="mono-input" list="sage-fx-datalist" data-sage-field="DeathFX" value="${escapeHtml(obj.deathFx || '')}" placeholder="e.g. FX_TankExplosion, FX_Nuke, FX_StructureMediumExplosion" />
-          <datalist id="sage-fx-datalist">
-            ${(idx.fxList || []).map((fx) => `<option value="${escapeHtml(fx)}"></option>`).join('')}
-          </datalist>
-          <div class="filter-row" style="margin-top:6px">
-            ${[
-              ['Tank Blast', 'WeaponFX_GenericTankShellDetonation'],
-              ['Nuclear Blast', 'FX_Nuke'],
-              ['Fuel-Air / MOAB', 'FX_FuelAirBombDetonation'],
-              ['SCUD Explosion', 'WeaponFX_ScudMissileDetonation'],
-              ['Car Crush', 'FX_CarCrush'],
-            ]
-              .map(
-                ([lbl, val]) =>
-                  `<button type="button" class="chip ${(obj.deathFx || '').toLowerCase() === val.toLowerCase() ? 'active' : ''}" data-sage-preset-field="DeathFX" data-sage-preset-val="${val}">💥 ${lbl}</button>`
-              )
-              .join('')}
-          </div>
-          <div class="field-desc">Visual &amp; audio FXList triggered when this unit or building is destroyed.</div>
-        </div>
-      </div>
-    </div>
+    ${
+      detailTab === 'visuals'
+        ? `<div class="panel">
+            <div class="panel-title"><span>💥 Death Explosion FX (FXListDie)</span></div>
+            <div class="field-grid">
+              <div class="field-item" style="grid-column:1 / -1">
+                <span class="field-label">DeathFX</span>
+                <input type="text" class="mono-input" list="sage-fx-datalist" data-sage-field="DeathFX" value="${escapeHtml(obj.deathFx || '')}" placeholder="e.g. FX_TankExplosion, FX_Nuke, FX_StructureMediumExplosion" />
+                <datalist id="sage-fx-datalist">
+                  ${(idx.fxList || []).map((fx) => `<option value="${escapeHtml(fx)}"></option>`).join('')}
+                </datalist>
+                <div class="filter-row" style="margin-top:6px">
+                  ${[
+                    ['Tank Blast', 'WeaponFX_GenericTankShellDetonation'],
+                    ['Nuclear Blast', 'FX_Nuke'],
+                    ['Fuel-Air / MOAB', 'FX_FuelAirBombDetonation'],
+                    ['SCUD Explosion', 'WeaponFX_ScudMissileDetonation'],
+                    ['Car Crush', 'FX_CarCrush'],
+                  ]
+                    .map(
+                      ([lbl, val]) =>
+                        `<button type="button" class="chip ${(obj.deathFx || '').toLowerCase() === val.toLowerCase() ? 'active' : ''}" data-sage-preset-field="DeathFX" data-sage-preset-val="${val}">💥 ${lbl}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="field-desc">Visual &amp; audio FXList triggered when this unit or building is destroyed.</div>
+              </div>
+            </div>
+          </div>`
+        : ''
+    }
+
+    ${
+      detailTab === 'extra'
+        ? `<div class="panel">
+            <div class="panel-title"><span>Veterancy, Transport &amp; Limits</span></div>
+            <div class="field-grid">
+              ${sageInputField('TransportSlotCount', f.get('transportslotcount')?.value ?? '', 'number', 'Slots occupied inside transports.', 'min="0" step="1"')}
+              ${sageInputField('IsTrainable', f.get('istrainable')?.value ?? '', 'text', 'Can gain Veteran/Elite/Heroic ranks (Yes/No).')}
+              ${sageInputField('ExperienceValue', f.get('experiencevalue')?.value ?? '', 'text', 'XP granted when destroyed (4 rank levels).')}
+              ${sageInputField('ExperienceRequired', f.get('experiencerequired')?.value ?? '', 'text', 'XP needed to level up (4 rank levels).')}
+            </div>
+          </div>`
+        : ''
+    }
   `;
 }
 
@@ -392,6 +435,13 @@ function sageInputField(key, value, type, desc, extraAttrs = '') {
 
 function wireSageDetailEvents(container, obj, ctx) {
   const detail = container.querySelector('#unit-detail');
+  detail.querySelectorAll('[data-sage-detail-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctx.uiState.units.detailTab = btn.dataset.sageDetailTab;
+      ctx.preserveScroll(() => renderSageUnitsView(container, ctx), { resetDetail: true });
+    });
+  });
+
   detail.querySelectorAll('[data-sage-field]').forEach((el) => {
     el.addEventListener('change', (e) => {
       ctx.setSageField(obj.filename, obj.code, el.dataset.sageField, e.target.value.trim());
