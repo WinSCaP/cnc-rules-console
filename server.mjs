@@ -317,6 +317,37 @@ async function buildCameoMap(def, dirPath) {
   return map;
 }
 
+const RA1_EXPLOSION_SHP = {
+  '1': 'PIFF',
+  '2': 'PIFFPIFF',
+  '3': 'FBALL1',
+  '4': 'FRAG1',
+  '5': 'ART-EXP1',
+  '6': 'ATOMSFX',
+};
+
+async function buildAnimImageMap(def, dirPath) {
+  const map = new Map();
+  if (!dirPath || def.engine === 'sage') return map;
+  if (def.engine === 'ra1') {
+    for (const [k, v] of Object.entries(RA1_EXPLOSION_SHP)) map.set(k, v);
+    return map;
+  }
+  for (const artName of [def.artFile, def.overlayArtFile].filter(Boolean)) {
+    try {
+      const artText = (await fs.readFile(path.join(dirPath, artName))).toString('latin1');
+      const artDoc = parseIni(artText, { filename: artName });
+      for (const sec of artDoc.sections) {
+        const img = getValue(artDoc, sec.name, 'Image');
+        if (img) map.set(sec.name.toUpperCase(), img.trim().toUpperCase());
+      }
+    } catch {
+      // optional
+    }
+  }
+  return map;
+}
+
 export { detectGameDir as detectMixDir };
 
 /**
@@ -355,6 +386,7 @@ export function createServer({
   const mixStore = new MixAssetStore();
   const bigStore = new BigAssetStore();
   const cameoMaps = new Map();
+  const animImageMaps = new Map();
   let initPromise = null;
 
   function getGameDef(gameId) {
@@ -408,6 +440,7 @@ export function createServer({
 
         if (def.engine !== 'sage') {
           cameoMaps.set(def.id, await buildCameoMap(def, resolvedDirs[def.id]));
+          animImageMaps.set(def.id, await buildAnimImageMap(def, resolvedDirs[def.id]));
         }
         await configureGameAssets(def.id, foundDir || '');
       }
@@ -576,6 +609,39 @@ export function createServer({
           png = await mixStore.getCameoPng(gameId, iconName);
           if (!png && iconName !== code) png = await mixStore.getCameoPng(gameId, code);
         }
+        if (!png) {
+          res.writeHead(404, { 'Cache-Control': 'public, max-age=300' });
+          return res.end();
+        }
+
+        res.writeHead(200, {
+          'Content-Type': 'image/png',
+          'Content-Length': png.length,
+          'Cache-Control': 'public, max-age=3600',
+        });
+        return res.end(png);
+      }
+
+      // --- Serve Explosion / Animation Peak-Frame PNG from MIX Archives ---
+      const animMatch = pathname.match(/^\/api\/games\/([a-z0-9]+)\/anim\/([^/]+)$/);
+      if (animMatch && req.method === 'GET') {
+        const [, gameId, rawCode] = animMatch;
+        const def = getGameDef(gameId);
+        if (!def || def.engine === 'sage') {
+          res.writeHead(404);
+          return res.end();
+        }
+        const status = mixStore.getStatus(gameId);
+        if (!status.ready) {
+          res.writeHead(404);
+          return res.end();
+        }
+
+        const code = rawCode.replace(/\.png$/i, '').trim().toUpperCase();
+        const amap = animImageMaps.get(gameId);
+        const shpName = amap?.get(code) || code;
+        let png = await mixStore.getAnimPng(gameId, shpName);
+        if (!png && shpName !== code) png = await mixStore.getAnimPng(gameId, code);
         if (!png) {
           res.writeHead(404, { 'Cache-Control': 'public, max-age=300' });
           return res.end();

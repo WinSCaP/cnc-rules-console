@@ -2,30 +2,30 @@
 
 A **zero-dependency**, cross-platform web-based INI rules editor for classic **Command & Conquer** games — built with pure Node.js, HTML, CSS, and ES Modules.
 
-Edit unit & building costs, rebalance entire factions in one click, inspect live DPS against every armor class, tweak superweapons, crates, AI, camera height, and export clean mods — **without ever touching or corrupting your original game files**.
+Edit unit & building costs, rebalance entire factions in one click, swap **explosion images** with live sprite previews, inspect live DPS against every armor class, tweak superweapons, crates, AI, camera height, and export clean mods — **without ever touching or corrupting your original game files**.
 
-> **Bring Your Own Game Files (`.MIX` / `.BIG` / `.INI`):**
-> This repository contains **zero** game files, `.INI` files, `.MIX`/`.BIG` archives, or cameo images.
-> - **To see unit/building cameo images** (and auto-extract base rules), you must have your own legal installation of the game(s) (Steam, EA App, Origin, or CD) containing the original `.MIX` (RA1/TS/RA2/YR) or `.BIG` (Generals/Zero Hour) files.
-> - **Without `.MIX`/`.BIG` files**, the editor still works for editing standalone `.INI` files via **Import INI** — cameo portraits are simply hidden.
->
-> *(Screenshots below show cameos decoded locally at runtime from an installed copy of the games.)*
+> **Included `.INI` Files vs. Bring Your Own `.MIX` / `.BIG` Files:**
+> - **All base `.INI` rules files for all 7 games are included** in [`originals/`](originals/) (strictly read-only), so you can clone this repo and start browsing, editing, and exporting mods immediately.
+> - **`.MIX` and `.BIG` game archives are NOT included** in this repository. To see in-game **unit/building cameo icons** and **live explosion `.SHP` sprite previews**, point the editor at your own legal installation of the game(s) (Steam, EA App, Origin, or CD) — or let auto-detection find them automatically.
+> - Without `.MIX`/`.BIG` archives, every editing and export feature still works 100%; cameo & explosion preview images are simply hidden.
 
 ![Red Alert 1 Units & Combat Telemetry](docs/screenshots/01-ra1-units.png)
 
 ---
 
-## Supported Games (7 Titles)
+## Supported Games & Deep-Dive Modding Guides (7 Titles)
 
-| Game | Engine / Format | Factions | Cameo Art Source | Mod Export Format |
+Click any game below for its full **Tech Tree diagrams**, **Factions / Countries / Sub-Generals**, **Explosion Images**, and **Game Engine Limits & Modding Gotchas**:
+
+| Game | Guide | Factions | Engine / Format | Mod Export Format |
 | :--- | :--- | :--- | :--- | :--- |
-| **Red Alert 1 (+ Aftermath)** | Classic INI (`Rules.ini` + `AFTRMATH.INI` overlay) | Allies, Soviet | `.MIX` / `.SHP` / `.PAL` | Drop-in `Rules.ini` / `AFTRMATH.INI` |
-| **Red Alert Remastered** | Classic INI (`RULES.INI` + `AFTRMATH.INI` + `MPLAYER.INI`) | Allies, Soviet | `.MIX` / `.SHP` / `.PAL` | Ready-to-use `ccmod.json` + `DATA/*.INI` |
-| **Tiberian Sun (+ Firestorm)** | TS INI (`rules.ini` + `firestrm.ini` overlay) | GDI, Nod | `.MIX` / `.SHP` / `.PAL` | Drop-in `rules.ini` / `firestrm.ini` |
-| **Red Alert 2** | RA2 INI (`rules.ini`) | Allies, Soviet (+ 9 countries) | `.MIX` / `.SHP` / `.PAL` | Drop-in `rules.ini` |
-| **Red Alert 2: Yuri's Revenge** | YR INI (`rulesmd.ini`) | Allies, Soviet, Yuri (+ 10 countries) | `.MIX` / `.SHP` / `.PAL` | Drop-in `rulesmd.ini` |
-| **C&C: Generals** | SAGE Block INI (`Data/INI/**/*.ini`) | USA, China, GLA | `.BIG` / `.TGA` sprite sheets + `.CSF` | Drop-in `Data/INI/...` |
-| **Generals: Zero Hour** | SAGE Block INI (`Data/INI/**/*.ini`) | USA, China, GLA + 9 Sub-Generals | `.BIG` / `.TGA` sprite sheets + `.CSF` | Drop-in `Data/INI/...` |
+| **Red Alert 1 (+ Aftermath)** | [📘 Tech Tree & Limits Guide](docs/games/red-alert-1.md) | Allies, Soviet (8 countries) | Classic INI (`Rules.ini` + `AFTRMATH.INI`) | Drop-in `Rules.ini` / `AFTRMATH.INI` |
+| **Red Alert Remastered** | [📘 Tech Tree & Limits Guide](docs/games/red-alert-remastered.md) | Allies, Soviet (8 countries) | Classic INI (`RULES.INI` + `AFTRMATH.INI` + `MPLAYER.INI`) | Ready-to-use `ccmod.json` + `DATA/*.INI` |
+| **Tiberian Sun (+ Firestorm)** | [📘 Tech Tree & Limits Guide](docs/games/tiberian-sun.md) | GDI, Nod | TS INI (`rules.ini` + `firestrm.ini`) | Drop-in `rules.ini` / `firestrm.ini` |
+| **Red Alert 2** | [📘 Tech Tree & Limits Guide](docs/games/red-alert-2.md) | Allies, Soviet (9 countries) | RA2 INI (`rules.ini`) | Drop-in `rules.ini` |
+| **Red Alert 2: Yuri's Revenge** | [📘 Tech Tree & Limits Guide](docs/games/yuris-revenge.md) | Allies, Soviet, Yuri (10 countries) | YR INI (`rulesmd.ini`) | Drop-in `rulesmd.ini` |
+| **C&C: Generals** | [📘 Tech Tree & Limits Guide](docs/games/generals.md) | USA, China, GLA | SAGE Block INI (`Data/INI/**/*.ini`) | Drop-in `Data/INI/...` |
+| **Generals: Zero Hour** | [📘 Tech Tree & Limits Guide](docs/games/zero-hour.md) | USA, China, GLA + 9 Sub-Generals | SAGE Block INI (`Data/INI/**/*.ini`) | Drop-in `Data/INI/...` |
 
 > **Why aren't C&C95 (Tiberian Dawn), C&C 3, or Red Alert 3 listed?**
 > Original C&C95 / Tiberian Dawn Remastered hardcode unit stats inside compiled binaries (`C&C95.EXE` / `TiberianDawn.dll`), and C&C 3 / Red Alert 3 use compiled XML binary assets built with the Windows Mod SDK rather than plain-text INI rules.
@@ -33,6 +33,15 @@ Edit unit & building costs, rebalance entire factions in one click, inspect live
 ---
 
 ## Screenshots
+
+### Explosion Image Picker — Swap Weapon & Death Explosions with Live `.SHP` Previews
+![Yuri's Revenge Explosion Image Picker](docs/screenshots/06-explosion-picker-yr.png)
+
+### Red Alert 1 — Visual Tech Tree & Unlock Graph
+![Red Alert 1 Tech Tree Visualizer](docs/screenshots/07-tech-tree-ra1.png)
+
+### Tiberian Sun (+ Firestorm) — Walkers, Firestorm Overlay & Cameos
+![Tiberian Sun + Firestorm Units](docs/screenshots/08-ts-firestorm.png)
 
 ### Yuri's Revenge — 3-Faction Support, Country Exclusives & Elite Weapons
 ![Yuri's Revenge Prism Tank & Elite Telemetry](docs/screenshots/02-yr-units.png)
@@ -51,8 +60,9 @@ Edit unit & building costs, rebalance entire factions in one click, inspect live
 ## Key Features
 
 - **Strictly Read-Only Originals**: Original INI files (`originals/`) and your Steam/EA game folders are **never modified**. All saves go into isolated **Mod Projects** under `mods/<game>/<mod-name>/` with automatic `.history/` revision backups.
-- **Zero-Dependency Auto-Extractor & Cameo Renderer**: Automatically locates your legally installed Steam, EA App, Origin, or CD games (checking **Windows Registry**, Steam AppID Uninstall keys, `libraryfolders.vdf` across all drives, Flatpak/native Linux Steam, and macOS Steam) to extract read-only base INIs and decode authentic in-game cameo icons directly from `.MIX` and `.BIG` archives.
-- **Byte-for-Byte Lossless INI Engines**: Preserves original comments, inline comments, section order, CRLF line endings, Latin-1 bytes, and SAGE `Draw`/`Behavior` blocks.
+- **Explosion Image Picker (All 7 Games)**: Visually change weapon impact explosions (`Explosion=0..6` in RA1/RA1R, `AnimList=` in TS/RA2/YR, `ProjectileDetonationFX` / `FireFX` in Generals/ZH) and unit/building death explosions (`Explosion=` / `DeathFX`) — with live peak-frame `.SHP` explosion previews decoded directly from your `.MIX` archives!
+- **Zero-Dependency Cameo & Sprite Renderer**: Automatically locates your legally installed Steam, EA App, Origin, or CD games (checking **Windows Registry**, Steam AppID Uninstall keys, `libraryfolders.vdf` across all drives, Flatpak/native Linux Steam, and macOS Steam) to decode authentic in-game cameo icons and explosion sprites directly from `.MIX` and `.BIG` archives.
+- **Byte-for-Byte Lossless INI Engines**: Preserves original comments, inline comments, section order (including YR's famous duplicate `[YURI]` section!), CRLF line endings, Latin-1 bytes, and SAGE `Draw`/`Behavior` blocks.
 - **Live Combat Telemetry**: Calculates Primary, Secondary, and Elite DPS (including burst shots, clip sizes, and reload delays) and effective DPS against all 5 (RA1/TS) or 11 (RA2/YR) armor classes, plus HP/100cr, DPS/100cr, and build time estimates.
 - **Side Bulk Editor**: Filter by side/sub-general and category, then batch-scale **Cost**, **HP**, **Speed**, **Build Time**, **Power**, **Sight**, **TechLevel**, or **Cross-Faction Ownership** with a live preview table before applying.
 - **Tech Tree Visualizer**: Visual tier-by-tier unlock graph per faction with clickable nodes.
@@ -65,13 +75,13 @@ Edit unit & building costs, rebalance entire factions in one click, inspect live
 
 ### Prerequisites
 - **Node.js 18 or newer** ([download here](https://nodejs.org/)) — no `npm install` or build step required!
-- At least one supported Command & Conquer game installed (Steam, EA App, Origin, or CD), **or** your own `.ini` files to import.
+- *(Optional)* A legal installation of any supported C&C game (Steam, EA App, Origin, or CD) if you want live `.MIX`/`.BIG` cameos and explosion sprite previews.
 
 ### Windows
 1. Clone or download this repository.
 2. Double-click **`start.bat`** (or run `node server.mjs` in PowerShell / Command Prompt).
 3. Your browser opens **`http://127.0.0.1:3410`**.
-4. On first launch, your installed games are automatically detected via the **Windows Registry** and Steam `libraryfolders.vdf` and their read-only base INIs are extracted into `./originals/`.
+4. All 7 games load immediately from the read-only `originals/` INIs, and your installed `.MIX`/`.BIG` paths are auto-detected via the **Windows Registry** and Steam `libraryfolders.vdf`.
 
 ### macOS & Linux
 ```bash
@@ -83,7 +93,7 @@ Then open **`http://127.0.0.1:3410`** in your browser.
 
 ### Optional CLI Commands & Flags
 ```bash
-# Extract read-only originals from all detected installed games
+# Re-extract originals from your own installed games if desired
 npm run extract
 
 # Run in auto-restarting dev mode (Node 18.11+)
@@ -125,9 +135,38 @@ The locator ([gameLocator.mjs](gameLocator.mjs)) checks read-only locations in t
 
 ---
 
+## Bigger C&C Modding Websites & Community Hubs
+
+Want to go deeper — custom voxels, SHP art, engine extenders, campaigns, total conversions, and online multiplayer? Check out the pillars of the Command & Conquer modding community:
+
+| Community / Resource | Focus & Highlights |
+| :--- | :--- |
+| **[ModDB — Command & Conquer](https://www.moddb.com/games?filter=t&kw=Command+%26+Conquer)** | The largest archive of full C&C mods, total conversions (*Mental Omega*, *ShockWave*, *Rise of the Reds*, *Twisted Insurrection*), maps, and tools. |
+| **[Project Perfect Mod (PPM)](https://www.ppmsite.com/)** | Historic C&C modding forums, custom SHP/voxel libraries, tutorials, and veteran modder discussions spanning TD through Generals. |
+| **[ModEnc](https://modenc.renegadeprojects.com/)** | The definitive technical encyclopedia for Tiberian Sun, Red Alert 2, and Yuri's Revenge INI tags, mechanics, and engine quirks. |
+| **[Phobos](https://phobos.readthedocs.io/) & [Ares](https://ares-developers.github.io/Ares-docs/)** | Open-source DLL engine extenders for Yuri's Revenge that break vanilla engine limits and add hundreds of new INI capabilities. |
+| **[CnCNet](https://cncnet.org/)** | Modern online multiplayer, skirmish patches, high-resolution renderers, and community installers for TD, RA1, TS, and RA2/YR. |
+| **[CNCNZ](https://cncnz.com/)** | Long-running Command & Conquer news hub, modding guides, technical patches, and community archive. |
+| **[CNC Labs](https://www.cnclabs.com/)** | Classic C&C maps, mods, utilities, and strategy guides (especially strong for Generals & Zero Hour). |
+| **[GenTool](https://www.gentool.net/) & [C&C:Online](https://cnc-online.net/)** | Essential modern compatibility patch, widescreen fix, and online multiplayer servers for Generals & Zero Hour. |
+| **[OpenRA](https://www.openra.net/)** | Open-source modern engine re-implementation of Tiberian Dawn, Red Alert, and Dune 2000 with YAML-based modding. |
+| **[XCC Utilities](https://xhp.xwis.net/) ([GitHub](https://github.com/OlafvdSpek/xcc))** | Olaf van der Spek's legendary modding toolkit (**XCC Mixer**, XCC Editor, XCC AV Player) for `.MIX`, `.SHP`, `.PAL`, `.VXL`, `.AUD`, `.VQA`, and `.BIG` files. |
+
+---
+
+## Tribute: Olaf van der Spek is a Hero
+
+Before finishing this README, a massive, heartfelt thank-you has to go to **Olaf van der Spek**, the creator of **XCC Utilities** and **XCC Mixer**.
+
+If you ever cracked open `REDALERT.MIX`, `TIBSUN.MIX`, or `ra2.mix` as a kid just to see how the Mammoth Tank worked, extract `Rules.ini`, listen to Frank Klepacki's tracks, or turn Rifle Infantry into unstoppable nuclear-firing nightmares — you almost certainly did it with **XCC Mixer**. Olaf reverse-engineered Westwood's archive, compression, palette, audio, and sprite formats (`.MIX`, Blowfish headers, LCW, `.SHP`, `.PAL`, `.TMP`, `.AUD`, `.VQA`, `.BIG`) and gave the entire world free tools to explore and mod our favorite games.
+
+**Olaf van der Spek is a genuine hero, and my childhood was measurably better because XCC Mixer existed.** Every pure-JS `.MIX` / `.SHP` / `.PAL` decoder inside this project stands proudly on the shoulders of his pioneering work. Thank you, Olaf!
+
+---
+
 ## Legal & Trademark Notice
 
-This repository contains **no copyrighted game assets, `.MIX`/`.BIG` archives, `.INI` files, or artwork**. All original game files and cameo icons are read locally at runtime from your own legal installation of the games.
+This repository contains **no `.MIX` or `.BIG` game archive files**. Cameo icons and explosion previews are read locally at runtime from your own legal installation of the games.
 
 This is an unofficial fan-made modding tool and is **not affiliated with, endorsed by, or sponsored by Electronic Arts Inc.** *Command & Conquer*, *Red Alert*, *Tiberian Sun*, *Yuri's Revenge*, and *Generals* are trademarks or registered trademarks of Electronic Arts Inc.
 

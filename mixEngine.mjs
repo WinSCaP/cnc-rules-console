@@ -443,8 +443,58 @@ export function decompressLCW(src, srcOffset, destSize) {
   return dest;
 }
 
+/** Apply Westwood Format40 (XOR delta) decompression in-place on `dest`. */
+function applyXorDelta(dest, src, startOffset) {
+  let sp = startOffset;
+  let dp = 0;
+  const maxLen = dest.length;
+
+  while (sp < src.length && dp < maxLen) {
+    const cmd = src[sp++];
+    if (cmd === 0x00) {
+      // Short XOR-fill: 0x00, count, value
+      const count = src[sp++];
+      const val = src[sp++];
+      for (let i = 0; i < count && dp < maxLen; i++) dest[dp++] ^= val;
+    } else if ((cmd & 0x80) === 0) {
+      // Short XOR-copy: 0ccccccc followed by count raw bytes
+      for (let i = 0; i < cmd && dp < maxLen && sp < src.length; i++) dest[dp++] ^= src[sp++];
+    } else {
+      const low = cmd & 0x7f;
+      if (low !== 0) {
+        // Short skip: 1ccccccc
+        dp += low;
+      } else {
+        // Long command: 0x80 followed by uint16 word
+        if (sp + 2 > src.length) break;
+        const word = src[sp] | (src[sp + 1] << 8);
+        sp += 2;
+        if (word === 0) break; // End of stream
+        if ((word & 0x8000) === 0) {
+          // Long skip
+          dp += word;
+        } else if ((word & 0x4000) === 0) {
+          // Long XOR-copy
+          const count = word & 0x3fff;
+          for (let i = 0; i < count && dp < maxLen && sp < src.length; i++) dest[dp++] ^= src[sp++];
+        } else {
+          // Long XOR-fill
+          const count = word & 0x3fff;
+          const val = src[sp++];
+          for (let i = 0; i < count && dp < maxLen; i++) dest[dp++] ^= val;
+        }
+      }
+    }
+  }
+}
+
 /** Decode frame 0 of a Red Alert 1 (TD/RA1) SHP cameo into { width, height, indices }. */
 export function decodeShpRA1Frame0(shpBuf) {
+  return decodeShpRA1Frame(shpBuf, 0);
+}
+
+/** Decode frame `targetIdx` (or peak frame when `targetIdx < 0`) of an RA1 SHP. */
+export function decodeShpRA1Frame(shpBuf, targetIdx = 0) {
   if (!shpBuf || shpBuf.length < 22) return null;
   const numImages = shpBuf.readUInt16LE(0);
   const width = shpBuf.readUInt16LE(6);
@@ -453,28 +503,58 @@ export function decodeShpRA1Frame0(shpBuf) {
     return null;
   }
 
-  const rawOff0 = shpBuf.readUInt32LE(14);
-  const format = (rawOff0 >>> 24) & 0xff;
-  const offset = rawOff0 & 0x00ffffff;
-  const pixelCount = width * height;
+  const goal =
+    targetIdx < 0
+      ? Math.min(numImages - 1, Math.max(0, Math.floor(numImages * 0.35)))
+      : Math.min(numImages - 1, targetIdx);
 
-  if (offset >= shpBuf.length) return null;
-  if (format === 0x80) {
-    const indices = decompressLCW(shpBuf, offset, pixelCount);
-    return { width, height, indices };
+  const pixelCount = width * height;
+  const frames = [];
+  const offToFrame = new Map();
+
+  for (let i = 0; i <= goal; i++) {
+    const hdrOff = 14 + i * 8;
+    if (hdrOff + 8 > shpBuf.length) break;
+    const rawOff = shpBuf.readUInt32LE(hdrOff);
+    const refOff = shpBuf.readUInt32LE(hdrOff + 4);
+    const format = (rawOff >>> 24) & 0xff;
+    const offset = rawOff & 0x00ffffff;
+    if (offset >= shpBuf.length) return frames[frames.length - 1] ? { width, height, indices: frames[frames.length - 1] } : null;
+
+    let buf;
+    if (format === 0x80) {
+      buf = decompressLCW(shpBuf, offset, pixelCount);
+    } else if (format === 0x40 && i > 0) {
+      buf = new Uint8Array(frames[i - 1]);
+      applyXorDelta(buf, shpBuf, offset);
+    } else if (format === 0x20) {
+      const refOffset = refOff & 0x00ffffff;
+      const base = offToFrame.get(refOffset) || frames[i - 1] || new Uint8Array(pixelCount);
+      buf = new Uint8Array(base);
+      applyXorDelta(buf, shpBuf, offset);
+    } else {
+      buf = new Uint8Array(pixelCount);
+      shpBuf.copy(buf, 0, offset, Math.min(shpBuf.length, offset + pixelCount));
+    }
+    frames.push(buf);
+    offToFrame.set(offset, buf);
   }
-  // Fallback raw copy if uncompressed
-  const indices = new Uint8Array(pixelCount);
-  shpBuf.copy(indices, 0, offset, Math.min(shpBuf.length, offset + pixelCount));
-  return { width, height, indices };
+
+  if (!frames.length) return null;
+  return { width, height, indices: frames[frames.length - 1] };
 }
 
 // ============================================================================
-// RA2 / Yuri's Revenge SHP (TS Format) Frame 0 Decoder
+// RA2 / Yuri's Revenge / Tiberian Sun SHP (TS Format) Decoder
 // ============================================================================
 
 /** Decode frame 0 of a Red Alert 2 / Yuri's Revenge SHP cameo into { width, height, indices }. */
 export function decodeShpRA2Frame0(shpBuf) {
+  return decodeShpRA2Frame(shpBuf, 0);
+}
+
+/** Decode frame `targetIdx` (or peak visual area frame when `targetIdx < 0`) of a TS/RA2/YR SHP. */
+export function decodeShpRA2Frame(shpBuf, targetIdx = 0) {
   if (!shpBuf || shpBuf.length < 32) return null;
   const zero = shpBuf.readUInt16LE(0);
   const width = shpBuf.readUInt16LE(2);
@@ -484,13 +564,36 @@ export function decodeShpRA2Frame0(shpBuf) {
     return null;
   }
 
-  // Frame 0 header starts at byte 8 (24 bytes)
-  const fx = shpBuf.readUInt16LE(8);
-  const fy = shpBuf.readUInt16LE(10);
-  const fw = shpBuf.readUInt16LE(12);
-  const fh = shpBuf.readUInt16LE(14);
-  const flags = shpBuf[16];
-  const dataOffset = shpBuf.readUInt32LE(28);
+  let frameIdx = targetIdx;
+  if (targetIdx < 0) {
+    // Pick the frame with the largest non-empty bounding box in the first 65% (peak explosion!)
+    const maxScan = Math.max(1, Math.min(numImages, Math.ceil(numImages * 0.65)));
+    let bestIdx = 0;
+    let bestArea = -1;
+    for (let i = 0; i < maxScan; i++) {
+      const hdr = 8 + i * 24;
+      if (hdr + 24 > shpBuf.length) break;
+      const fw = shpBuf.readUInt16LE(hdr + 4);
+      const fh = shpBuf.readUInt16LE(hdr + 6);
+      const off = shpBuf.readUInt32LE(hdr + 20);
+      if (off > 0 && off < shpBuf.length && fw * fh > bestArea) {
+        bestArea = fw * fh;
+        bestIdx = i;
+      }
+    }
+    frameIdx = bestIdx;
+  } else {
+    frameIdx = Math.min(numImages - 1, targetIdx);
+  }
+
+  const hdr = 8 + frameIdx * 24;
+  if (hdr + 24 > shpBuf.length) return null;
+  const fx = shpBuf.readUInt16LE(hdr);
+  const fy = shpBuf.readUInt16LE(hdr + 2);
+  const fw = shpBuf.readUInt16LE(hdr + 4);
+  const fh = shpBuf.readUInt16LE(hdr + 6);
+  const flags = shpBuf[hdr + 8];
+  const dataOffset = shpBuf.readUInt32LE(hdr + 20);
 
   if (dataOffset === 0 || dataOffset >= shpBuf.length || fw === 0 || fh === 0) {
     return null;
@@ -648,12 +751,13 @@ export class MixAssetStore {
 
     const archives = [];
     let palette = null;
+    let animPalette = null;
     const engine = gameId === 'ra1' || gameId === 'ra1r' ? 'ra1' : 'ra2';
 
     try {
       if (gameId === 'ra1' || gameId === 'ra1r') {
         // Priority order: EXPAND2.MIX (Aftermath), EXPAND.MIX (Counterstrike), HIRES1.MIX,
-        // REDALERT.MIX -> hires.mix / lores.mix / local.mix
+        // REDALERT.MIX -> hires.mix / lores.mix / conquer.mix / local.mix
         for (const name of ['EXPAND2.MIX', 'EXPAND.MIX', 'HIRES1.MIX']) {
           const p = await findCaseInsensitiveFile(mixDir, name);
           if (p) {
@@ -665,15 +769,32 @@ export class MixAssetStore {
         if (raMixPath) {
           const raMix = await openMixFile(raMixPath);
           if (raMix) {
-            for (const sub of ['hires.mix', 'lores.mix', 'local.mix']) {
+            for (const sub of ['hires.mix', 'lores.mix', 'conquer.mix', 'local.mix']) {
               const nested = await raMix.openNestedMix(sub, 'ra1');
               if (nested) archives.push(nested);
             }
             archives.push(raMix);
           }
         }
-        // Also check standalone hires.mix / local.mix if extracted
-        for (const name of ['hires.mix', 'local.mix']) {
+        // MAIN.MIX (CD) and MAIN1..MAIN4.MIX (Steam/EA TUC) hold conquer.mix (explosions: atomsfx.shp, fball1.shp, frag1.shp, piff.shp, etc.)
+        for (const mainName of ['MAIN.MIX', 'MAIN1.MIX', 'MAIN2.MIX']) {
+          const mainMixPath = await findCaseInsensitiveFile(mixDir, mainName);
+          if (!mainMixPath) continue;
+          const mainMix = await openMixFile(mainMixPath);
+          if (!mainMix) continue;
+          let gotConquer = false;
+          for (const sub of ['conquer.mix', 'general.mix']) {
+            const nested = await mainMix.openNestedMix(sub, 'ra1');
+            if (nested) {
+              archives.push(nested);
+              if (sub === 'conquer.mix') gotConquer = true;
+            }
+          }
+          archives.push(mainMix);
+          if (gotConquer) break;
+        }
+        // Also check standalone hires.mix / conquer.mix / local.mix if extracted
+        for (const name of ['hires.mix', 'conquer.mix', 'local.mix']) {
           const p = await findCaseInsensitiveFile(mixDir, name);
           if (p) {
             const m = await openMixFile(p);
@@ -685,14 +806,14 @@ export class MixAssetStore {
           const palBuf = await arch.readFileByName('temperat.pal', 'ra1');
           if (palBuf && palBuf.length >= 768) {
             palette = decodePalette(palBuf);
+            animPalette = palette;
             break;
           }
         }
       } else if (gameId === 'ts') {
         // Tiberian Sun + Firestorm:
         // Firestorm cameos live in expand01.mix -> ecache01.mix,
-        // Base TS cameos live in TIBSUN.MIX -> conquer.mix (and sidec01/sidec02),
-        // cameo.pal lives in TIBSUN.MIX -> cache.mix!
+        // Base TS cameos & explosions live in TIBSUN.MIX -> conquer.mix / cache.mix
         for (const topName of ['expand01.mix', 'patch.mix', 'TIBSUN.MIX', 'sidecd01.mix', 'sidecd02.mix']) {
           const p = await findCaseInsensitiveFile(mixDir, topName);
           if (!p) continue;
@@ -721,15 +842,21 @@ export class MixAssetStore {
           }
         }
         for (const arch of archives) {
-          const palBuf = await arch.readFileByName('cameo.pal', 'ra2');
-          if (palBuf && palBuf.length >= 768) {
-            palette = decodePalette(palBuf);
-            break;
+          if (!palette) {
+            const palBuf = await arch.readFileByName('cameo.pal', 'ra2');
+            if (palBuf && palBuf.length >= 768) palette = decodePalette(palBuf);
           }
+          if (!animPalette) {
+            const animPalBuf =
+              (await arch.readFileByName('anim.pal', 'ra2')) ||
+              (await arch.readFileByName('unittem.pal', 'ra2'));
+            if (animPalBuf && animPalBuf.length >= 768) animPalette = decodePalette(animPalBuf);
+          }
+          if (palette && animPalette) break;
         }
       } else if (gameId === 'ra2' || gameId === 'yr') {
         // Cameo icons live inside language.mix -> cameo.mix (RA2) and langmd.mix -> cameomd.mix (YR),
-        // while cameo.pal lives inside ra2.mix / ra2md.mix -> cache.mix / cachemd.mix!
+        // Explosion SHPs & anim.pal live inside ra2.mix / ra2md.mix -> conquer.mix / conqmd.mix / cache.mix / cachemd.mix!
         const topFiles =
           gameId === 'yr'
             ? ['langmd.mix', 'ra2md.mix', 'language.mix', 'ra2.mix']
@@ -740,29 +867,35 @@ export class MixAssetStore {
           const topMix = await openMixFile(p);
           if (!topMix) continue;
           const subNames = topName.includes('md')
-            ? ['cameomd.mix', 'cachemd.mix', 'localmd.mix']
-            : ['cameo.mix', 'cache.mix', 'local.mix'];
+            ? ['cameomd.mix', 'conqmd.mix', 'cachemd.mix', 'localmd.mix']
+            : ['cameo.mix', 'conquer.mix', 'cache.mix', 'local.mix'];
           for (const sub of subNames) {
             const nested = await topMix.openNestedMix(sub, 'ra2');
             if (nested) archives.push(nested);
           }
           archives.push(topMix);
         }
-        // Also check loose cameo.mix / cameomd.mix / cache.mix
-        for (const loose of ['cameomd.mix', 'cameo.mix', 'cachemd.mix', 'cache.mix']) {
+        // Also check loose cameo.mix / cameomd.mix / conquer.mix / conqmd.mix / cache.mix
+        for (const loose of ['cameomd.mix', 'cameo.mix', 'conqmd.mix', 'conquer.mix', 'cachemd.mix', 'cache.mix']) {
           const p = await findCaseInsensitiveFile(mixDir, loose);
           if (p) {
             const m = await openMixFile(p);
             if (m) archives.push(m);
           }
         }
-        // Load cameo.pal
+        // Load cameo.pal and anim.pal
         for (const arch of archives) {
-          const palBuf = await arch.readFileByName('cameo.pal', 'ra2');
-          if (palBuf && palBuf.length >= 768) {
-            palette = decodePalette(palBuf);
-            break;
+          if (!palette) {
+            const palBuf = await arch.readFileByName('cameo.pal', 'ra2');
+            if (palBuf && palBuf.length >= 768) palette = decodePalette(palBuf);
           }
+          if (!animPalette) {
+            const animPalBuf =
+              (await arch.readFileByName('anim.pal', 'ra2')) ||
+              (await arch.readFileByName('unittem.pal', 'ra2'));
+            if (animPalBuf && animPalBuf.length >= 768) animPalette = decodePalette(animPalBuf);
+          }
+          if (palette && animPalette) break;
         }
       }
     } catch {
@@ -770,7 +903,16 @@ export class MixAssetStore {
     }
 
     const ready = archives.length > 0 && palette !== null;
-    const store = { dir: mixDir, engine, ready, archives, palette, pngCache: new Map() };
+    const store = {
+      dir: mixDir,
+      engine,
+      ready,
+      archives,
+      palette,
+      animPalette: animPalette || palette,
+      pngCache: new Map(),
+      animPngCache: new Map(),
+    };
     this.stores.set(gameId, store);
     return { gameId, dir: mixDir, ready, archiveCount: archives.length };
   }
@@ -823,6 +965,51 @@ export class MixAssetStore {
       store.engine !== 'ra1'
     );
     store.pngCache.set(cacheKey, png);
+    return png;
+  }
+
+  /**
+   * Extract and render a peak frame of an explosion/animation SHP (e.g. "TWLT070", "ATOMSFX", "NUKEANIM")
+   * to a transparent PNG Buffer using the animation palette.
+   */
+  async getAnimPng(gameId, animBaseName) {
+    const store = this.stores.get(gameId);
+    if (!store || !store.ready || !animBaseName) return null;
+
+    const clean = animBaseName.replace(/\.shp$/i, '').trim();
+    if (!clean) return null;
+    const cacheKey = clean.toLowerCase();
+    if (store.animPngCache.has(cacheKey)) {
+      return store.animPngCache.get(cacheKey);
+    }
+
+    const shpName = `${clean}.shp`;
+    let shpBuf = null;
+    for (const arch of store.archives) {
+      shpBuf = await arch.readFileByName(shpName, store.engine);
+      if (shpBuf) break;
+    }
+
+    if (!shpBuf) {
+      store.animPngCache.set(cacheKey, null);
+      return null;
+    }
+
+    const frame =
+      store.engine === 'ra1' ? decodeShpRA1Frame(shpBuf, -1) : decodeShpRA2Frame(shpBuf, -1);
+    if (!frame) {
+      store.animPngCache.set(cacheKey, null);
+      return null;
+    }
+
+    const png = encodeIndexedToPng(
+      frame.width,
+      frame.height,
+      frame.indices,
+      store.animPalette || store.palette,
+      true
+    );
+    store.animPngCache.set(cacheKey, png);
     return png;
   }
 }

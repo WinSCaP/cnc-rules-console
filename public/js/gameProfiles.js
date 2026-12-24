@@ -151,6 +151,10 @@ export const RA2_UNIT_KEY_META = {
   BaseNormal: { group: 'Building & Base', type: 'bool', desc: 'Counts toward building placement adjacency.' },
   WaterBound: { group: 'Building & Base', type: 'bool', desc: 'Must be built on water.' },
   Spyable: { group: 'Building & Base', type: 'bool', desc: 'Can be infiltrated by Spies.' },
+
+  // Explosions & Visual FX
+  Explosion: { group: 'Explosions & Visual FX', type: 'explosion', desc: 'Death explosion animation(s) played when this unit or building is destroyed (comma-separated [Animations] IDs).' },
+  DebrisAnims: { group: 'Explosions & Visual FX', type: 'text', desc: 'Flying debris animations spawned on destruction.' },
 };
 
 export const RA2_WEAPON_KEY_META = {
@@ -276,6 +280,54 @@ export const TS_UNIT_KEY_META = {
   Crewed: { group: 'Building & Base', type: 'bool', desc: 'Spawns surviving infantry crew when destroyed.' },
   Repairable: { group: 'Building & Base', type: 'bool', desc: 'Can be repaired with wrench.' },
   BaseNormal: { group: 'Building & Base', type: 'bool', desc: 'Counts toward building placement adjacency.' },
+
+  Explosion: { group: 'Explosions & Visual FX', type: 'explosion', desc: 'Death explosion animation(s) played when destroyed (comma-separated [Animations] IDs).' },
+  DebrisAnims: { group: 'Explosions & Visual FX', type: 'text', desc: 'Debris animations spawned on destruction.' },
+};
+
+export const EXPLOSION_PRESETS = {
+  ra1: [
+    { value: '0', label: 'None', preview: '', desc: 'No explosion sprite' },
+    { value: '1', label: 'Piff (Bullet)', preview: '1', desc: 'Small bullet dust puff (PIFF)' },
+    { value: '2', label: 'Piffs (MG)', preview: '2', desc: 'Rapid machine-gun sparks (PIFFPIFF)' },
+    { value: '3', label: 'Fire (Napalm)', preview: '3', desc: 'Fiery vehicle/napalm blast (FBALL1)' },
+    { value: '4', label: 'Frags (AP)', preview: '4', desc: 'Armor-piercing shrapnel burst (FRAG1)' },
+    { value: '5', label: 'Pops (HE)', preview: '5', desc: 'Heavy artillery explosion (ART-EXP1)' },
+    { value: '6', label: 'Atomic Nuke', preview: '6', desc: 'Full nuclear mushroom cloud (ATOMSFX)' },
+  ],
+  ts: [
+    { value: 'TWLT070,S_BANG48,S_BRNL58,S_CLSN58,S_TUMU60', label: 'Standard Tank/Bldg', preview: 'TWLT070', desc: 'Classic TS multi-explosion mix' },
+    { value: 'EXPLOMED,EXPLOLRG', label: 'Large Fireball', preview: 'EXPLOLRG', desc: 'Heavy artillery & missile blast' },
+    { value: 'XGRYSML1,XGRYSML2,EXPLOSML', label: 'Small Explosive', preview: 'EXPLOSML', desc: 'Light rocket / grenade detonation' },
+    { value: 'S_CLSN16,S_CLSN22,S_CLSN30,S_CLSN42,S_CLSN58', label: 'Cluster Shock', preview: 'S_CLSN58', desc: 'Multi-size concussion blasts' },
+    { value: 'TWLT026,TWLT036,TWLT050,TWLT070,TWLT100', label: 'Massive Firestorm', preview: 'TWLT100', desc: 'Scaling twilight fireball sequence' },
+    { value: 'PULSEFX1,PULSEFX2', label: 'EMP / Ion Pulse', preview: 'PULSEFX1', desc: 'Electromagnetic shockwave rings' },
+    { value: 'PIFFPIFF', label: 'Bullet Piffs', preview: 'PIFFPIFF', desc: 'Small-arms impact sparks' },
+  ],
+  ra2: [
+    { value: 'TWLT070,S_BANG48,S_BRNL58,S_CLSN58,S_TUMU60', label: 'Standard Tank/Bldg', preview: 'TWLT070', desc: 'Classic RA2 unit & structure explosion' },
+    { value: 'NUKEANIM', label: 'Nuclear Mushroom', preview: 'NUKEANIM', desc: 'Full Soviet Tactical Nuke cloud' },
+    { value: 'DEMTEXP', label: 'Demo Truck Blast', preview: 'DEMTEXP', desc: 'Libyan Demolition Truck mini-nuke' },
+    { value: 'APOCEXP', label: 'Apocalypse Shell', preview: 'APOCEXP', desc: 'Heavy Apocalypse / Prism blast' },
+    { value: 'VTEXPLOD', label: 'V3 / Massive Blast', preview: 'VTEXPLOD', desc: 'Large warhead fireball' },
+    { value: 'EXPLOMED,EXPLOLRG', label: 'Large Fireball', preview: 'EXPLOLRG', desc: 'Heavy HE explosion' },
+    { value: 'KTSTLEXP', label: 'Tesla Surge', preview: 'KTSTLEXP', desc: 'Electric Tesla impact burst' },
+    { value: 'HTRKPUFF', label: 'Flak Burst', preview: 'HTRKPUFF', desc: 'Anti-air flak cloud' },
+    { value: 'PIFFPIFF', label: 'Bullet Piffs', preview: 'PIFFPIFF', desc: 'Machine-gun impact sparks' },
+  ],
+  yr: [
+    { value: 'TWLT070,S_BANG48,S_BRNL58,S_CLSN58,S_TUMU60', label: 'Standard Tank/Bldg', preview: 'TWLT070', desc: 'Classic YR unit & structure explosion' },
+    { value: 'NUKEANIM', label: 'Nuclear Mushroom', preview: 'NUKEANIM', desc: 'Full Soviet Tactical Nuke cloud' },
+    { value: 'DEMTEXP', label: 'Demo Truck Blast', preview: 'DEMTEXP', desc: 'Demolition Truck mini-nuke' },
+    { value: 'APOCEXP', label: 'Apocalypse Shell', preview: 'APOCEXP', desc: 'Heavy Apocalypse blast' },
+    { value: 'VTEXPLOD', label: 'V3 / Massive Blast', preview: 'VTEXPLOD', desc: 'Large warhead fireball' },
+    { value: 'EXPLOMED,EXPLOLRG', label: 'Large Fireball', preview: 'EXPLOLRG', desc: 'Heavy HE explosion' },
+    { value: 'KTSTLEXP', label: 'Tesla Surge', preview: 'KTSTLEXP', desc: 'Electric Tesla impact burst' },
+    { value: 'YURICNTL', label: 'Psychic Wave', preview: 'YURICNTL', desc: 'Yuri mind-control / psychic burst' },
+    { value: 'CDGAS', label: 'Virus / Chaos Gas', preview: 'CDGAS', desc: 'Green toxic / chaos drone cloud' },
+    { value: 'HTRKPUFF', label: 'Flak Burst', preview: 'HTRKPUFF', desc: 'Anti-air flak cloud' },
+    { value: 'PIFFPIFF', label: 'Bullet Piffs', preview: 'PIFFPIFF', desc: 'Machine-gun impact sparks' },
+  ],
 };
 
 export const TS_GENERAL_GROUPS = [

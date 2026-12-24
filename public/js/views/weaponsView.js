@@ -4,7 +4,25 @@ import {
   INF_DEATH_TYPES,
   getFriendlyName,
 } from '../ra1Catalog.js';
+import { EXPLOSION_PRESETS } from '../gameProfiles.js';
 import { indexMergedSections, formatVerses, parseVerses } from '../ra1Logic.js';
+
+function animImgHtml(ctx, animCode, cls = 'explosion-thumb') {
+  if (!ctx.mixReady || !animCode) return '';
+  const url = `/api/games/${encodeURIComponent(ctx.profile.id)}/anim/${encodeURIComponent(animCode)}.png`;
+  return `<img class="${cls}" src="${url}" alt="${escapeHtml(animCode)}" loading="lazy" onerror="this.style.display='none'" />`;
+}
+
+function getAvailableAnimations(mergedView) {
+  const sec = mergedView.getSection('Animations');
+  if (!sec) return [];
+  const out = [];
+  for (const entry of sec.entries.values()) {
+    const v = (entry.value || '').trim();
+    if (v) out.push(v);
+  }
+  return Array.from(new Set(out)).sort();
+}
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -49,6 +67,15 @@ export function renderWeaponsView(container, ctx) {
   const projNames = projectiles.map((p) => p.code).sort();
   const whNames = warheads.map((w) => w.code).sort();
   const armors = profile.armorTypes;
+  const expPresets = EXPLOSION_PRESETS[profile.id] || EXPLOSION_PRESETS[profile.engine] || [];
+  const animListOptions = profile.engine !== 'ra1' ? getAvailableAnimations(ctx.mergedView) : [];
+  const selWhName = sel?.stats?.warheadName || '';
+  const selWhVal = selWhName
+    ? ctx.mergedView.getValue(selWhName, profile.engine === 'ra1' ? 'Explosion' : 'AnimList') ?? (profile.engine === 'ra1' ? '0' : '')
+    : '';
+  const selWhAnims = profile.engine === 'ra1'
+    ? (selWhVal && selWhVal !== '0' ? [selWhVal] : [])
+    : selWhVal.split(',').map((s) => s.trim()).filter(Boolean);
 
   container.innerHTML = `
     <div class="split-view">
@@ -153,6 +180,67 @@ export function renderWeaponsView(container, ctx) {
                   .join('')}
               </div>
             </div>
+
+            ${
+              selWhName
+                ? `
+            <div class="panel">
+              <div class="panel-title">
+                <span>💥 Explosion Image (${escapeHtml(selWhName)} → ${profile.engine === 'ra1' ? 'Explosion' : 'AnimList'})</span>
+                <span style="font-size:11px;color:var(--text-muted)">Changes impact explosion visuals for this weapon's warhead</span>
+              </div>
+              ${
+                profile.engine === 'ra1'
+                  ? `<div class="explosion-strip">
+                      ${expPresets
+                        .map(
+                          (p) => `
+                          <button type="button" class="explosion-card ${String(selWhVal).trim() === p.value ? 'active' : ''}" data-wpn-wh-exp="${escapeHtml(p.value)}" title="${escapeHtml(p.desc)}">
+                            ${animImgHtml(ctx, p.preview, 'explosion-thumb')}
+                            <div>
+                              <div class="explosion-card-title">${escapeHtml(p.value)} — ${escapeHtml(p.label)}</div>
+                              <div class="explosion-card-sub">${escapeHtml(p.desc)}</div>
+                            </div>
+                          </button>`
+                        )
+                        .join('')}
+                    </div>`
+                  : `<div style="display:flex;flex-direction:column;gap:8px">
+                      <input type="text" id="wpn-wh-animlist" class="mono-input" list="wpn-anim-datalist" value="${escapeHtml(selWhVal)}" placeholder="Comma-separated [Animations] IDs (e.g. NUKEANIM, TWLT070, EXPLOLRG)" />
+                      ${
+                        animListOptions.length
+                          ? `<datalist id="wpn-anim-datalist">${animListOptions.map((a) => `<option value="${escapeHtml(a)}"></option>`).join('')}</datalist>`
+                          : ''
+                      }
+                      ${
+                        selWhAnims.length
+                          ? `<div class="explosion-preview-row">
+                              ${selWhAnims
+                                .slice(0, 6)
+                                .map((a) => `<span class="explosion-badge">${animImgHtml(ctx, a, 'explosion-thumb-sm')}<span>${escapeHtml(a)}</span></span>`)
+                                .join('')}
+                            </div>`
+                          : ''
+                      }
+                      <div class="explosion-strip">
+                        ${expPresets
+                          .map(
+                            (p) => `
+                            <button type="button" class="explosion-card ${selWhVal.trim().toUpperCase() === p.value.toUpperCase() ? 'active' : ''}" data-wpn-wh-exp="${escapeHtml(p.value)}" title="${escapeHtml(p.desc)}">
+                              ${animImgHtml(ctx, p.preview, 'explosion-thumb')}
+                              <div>
+                                <div class="explosion-card-title">${escapeHtml(p.label)}</div>
+                                <div class="explosion-card-sub">${escapeHtml(p.preview)}</div>
+                              </div>
+                            </button>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>`
+              }
+            </div>`
+                : ''
+            }
 
             <div class="panel">
               <div class="panel-title"><span>Weapon Parameters</span></div>
@@ -274,6 +362,20 @@ export function renderWeaponsView(container, ctx) {
         ctx.switchTab('units');
       });
     });
+
+    if (selWhName) {
+      const expKey = profile.engine === 'ra1' ? 'Explosion' : 'AnimList';
+      container.querySelectorAll('[data-wpn-wh-exp]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ctx.setField(selWhName, expKey, btn.dataset.wpnWhExp);
+          ctx.toast(`Updated [${selWhName}] ${expKey}`);
+        });
+      });
+      container.querySelector('#wpn-wh-animlist')?.addEventListener('change', (e) => {
+        ctx.setField(selWhName, 'AnimList', e.target.value.trim());
+        ctx.toast(`Updated [${selWhName}] AnimList`);
+      });
+    }
   }
 }
 
@@ -288,6 +390,8 @@ export function renderWarheadsView(container, ctx) {
   const filteredWh = warheads.filter(
     (wh) => !search || wh.code.toLowerCase().includes(search) || wh.docComment.toLowerCase().includes(search)
   );
+  const expPresets = EXPLOSION_PRESETS[profile.id] || EXPLOSION_PRESETS[profile.engine] || [];
+  const animListOptions = profile.engine !== 'ra1' ? getAvailableAnimations(ctx.mergedView) : [];
 
   container.innerHTML = `
     <div class="view-header">
@@ -311,7 +415,7 @@ export function renderWarheadsView(container, ctx) {
               <th>${spreadKey}</th>
               <th>Wall</th>
               <th>Wood</th>
-              ${profile.engine === 'ra1' ? '<th>Ore</th><th>Explosion</th>' : ''}
+              ${profile.engine === 'ra1' ? '<th>Ore</th><th>💥 Explosion Image</th>' : '<th>💥 Explosion (AnimList)</th>'}
               <th>InfDeath</th>
             </tr>
           </thead>
@@ -322,6 +426,8 @@ export function renderWarheadsView(container, ctx) {
                 const wood = parseBool(ctx.mergedView.getValue(wh.code, 'Wood'), false);
                 const ore = parseBool(ctx.mergedView.getValue(wh.code, 'Ore'), false);
                 const exp = ctx.mergedView.getValue(wh.code, 'Explosion') ?? '0';
+                const animList = ctx.mergedView.getValue(wh.code, 'AnimList') ?? '';
+                const firstAnim = animList.split(',').map((s) => s.trim()).filter(Boolean)[0] || '';
                 const infD = ctx.mergedView.getValue(wh.code, 'InfDeath') ?? '0';
                 return `
                   <tr>
@@ -348,11 +454,23 @@ export function renderWarheadsView(container, ctx) {
                       profile.engine === 'ra1'
                         ? `<td><input type="checkbox" ${ore ? 'checked' : ''} data-wh-bool="${escapeHtml(wh.code)}" data-key="Ore" /></td>
                            <td>
-                             <select data-wh-field="${escapeHtml(wh.code)}" data-key="Explosion">
-                               ${EXPLOSION_TYPES.map((t) => `<option value="${t.value}" ${exp === t.value ? 'selected' : ''}>${t.label}</option>`).join('')}
-                             </select>
+                             <div class="inline-flex">
+                               ${exp !== '0' ? animImgHtml(ctx, exp, 'explosion-thumb-sm') : ''}
+                               <select data-wh-field="${escapeHtml(wh.code)}" data-key="Explosion">
+                                 ${EXPLOSION_TYPES.map((t) => `<option value="${t.value}" ${exp === t.value ? 'selected' : ''}>${t.label}</option>`).join('')}
+                               </select>
+                             </div>
                            </td>`
-                        : ''
+                        : `<td>
+                             <div class="inline-flex" style="gap:4px">
+                               ${firstAnim ? animImgHtml(ctx, firstAnim, 'explosion-thumb-sm') : ''}
+                               <input type="text" class="mono-input" list="wh-anim-datalist" value="${escapeHtml(animList)}" style="width:140px;font-size:11px" placeholder="(none)" data-wh-field="${escapeHtml(wh.code)}" data-key="AnimList" />
+                               <select style="width:24px;padding:4px 2px" title="Quick explosion preset" data-wh-exp-preset="${escapeHtml(wh.code)}">
+                                 <option value="">⚡</option>
+                                 ${expPresets.map((p) => `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`).join('')}
+                               </select>
+                             </div>
+                           </td>`
                     }
                     <td>
                       <select data-wh-field="${escapeHtml(wh.code)}" data-key="InfDeath">
@@ -366,6 +484,11 @@ export function renderWarheadsView(container, ctx) {
           </tbody>
         </table>
       </div>
+      ${
+        animListOptions.length
+          ? `<datalist id="wh-anim-datalist">${animListOptions.map((a) => `<option value="${escapeHtml(a)}"></option>`).join('')}</datalist>`
+          : ''
+      }
     </div>
 
     <div class="panel">
@@ -445,6 +568,14 @@ export function renderWarheadsView(container, ctx) {
   container.querySelectorAll('[data-wh-field]').forEach((el) => {
     el.addEventListener('change', (e) => {
       ctx.setField(el.dataset.whField, el.dataset.key, e.target.value.trim());
+    });
+  });
+
+  container.querySelectorAll('[data-wh-exp-preset]').forEach((selEl) => {
+    selEl.addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      ctx.setField(selEl.dataset.whExpPreset, 'AnimList', e.target.value);
+      ctx.toast(`Updated [${selEl.dataset.whExpPreset}] AnimList`);
     });
   });
 

@@ -635,6 +635,7 @@ async function discoverGamesAndLoad() {
     const reqGame = urlParams.get('game');
     const reqTab = urlParams.get('tab');
     const reqUnit = urlParams.get('unit');
+    const reqWeapon = urlParams.get('weapon');
     if (reqTab) state.activeTab = reqTab;
     const preferred = reqGame && state.games.find((g) => g.id === reqGame && g.available);
     const firstAvail = preferred || state.games.find((g) => g.available);
@@ -661,8 +662,9 @@ async function discoverGamesAndLoad() {
       return;
     }
     await switchGame(firstAvail.id, true);
-    if (reqUnit) {
-      state.uiState.units.selected = reqUnit;
+    if (reqUnit || reqWeapon) {
+      if (reqUnit) state.uiState.units.selected = reqUnit;
+      if (reqWeapon) state.uiState.weapons.selected = reqWeapon;
       renderApp();
     }
   } catch (err) {

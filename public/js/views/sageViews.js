@@ -332,6 +332,34 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
         </div>
       </div>
     </div>
+
+    <div class="panel">
+      <div class="panel-title"><span>💥 Death Explosion FX (FXListDie)</span></div>
+      <div class="field-grid">
+        <div class="field-item" style="grid-column:1 / -1">
+          <span class="field-label">DeathFX</span>
+          <input type="text" class="mono-input" list="sage-fx-datalist" data-sage-field="DeathFX" value="${escapeHtml(obj.deathFx || '')}" placeholder="e.g. FX_TankExplosion, FX_Nuke, FX_StructureMediumExplosion" />
+          <datalist id="sage-fx-datalist">
+            ${(idx.fxList || []).map((fx) => `<option value="${escapeHtml(fx)}"></option>`).join('')}
+          </datalist>
+          <div class="filter-row" style="margin-top:6px">
+            ${[
+              ['Tank Blast', 'WeaponFX_GenericTankShellDetonation'],
+              ['Nuclear Blast', 'FX_Nuke'],
+              ['Fuel-Air / MOAB', 'FX_FuelAirBombDetonation'],
+              ['SCUD Explosion', 'WeaponFX_ScudMissileDetonation'],
+              ['Car Crush', 'FX_CarCrush'],
+            ]
+              .map(
+                ([lbl, val]) =>
+                  `<button type="button" class="chip ${(obj.deathFx || '').toLowerCase() === val.toLowerCase() ? 'active' : ''}" data-sage-preset-field="DeathFX" data-sage-preset-val="${val}">💥 ${lbl}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="field-desc">Visual &amp; audio FXList triggered when this unit or building is destroyed.</div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -367,6 +395,13 @@ function wireSageDetailEvents(container, obj, ctx) {
   detail.querySelectorAll('[data-sage-field]').forEach((el) => {
     el.addEventListener('change', (e) => {
       ctx.setSageField(obj.filename, obj.code, el.dataset.sageField, e.target.value.trim());
+    });
+  });
+
+  detail.querySelectorAll('[data-sage-preset-field]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctx.setSageField(obj.filename, obj.code, btn.dataset.sagePresetField, btn.dataset.sagePresetVal);
+      ctx.toast(`Set ${obj.name} ${btn.dataset.sagePresetField} = ${btn.dataset.sagePresetVal}`);
     });
   });
 
@@ -628,6 +663,47 @@ export function renderSageWeaponsView(container, ctx) {
               </div>
             </div>
             <div class="panel">
+              <div class="panel-title"><span>💥 Explosion &amp; Firing FX (Weapon.ini)</span></div>
+              <div class="field-grid">
+                <div class="field-item" style="grid-column:span 2">
+                  <span class="field-label">ProjectileDetonationFX</span>
+                  <input type="text" class="mono-input" list="sage-wpn-fx-list" data-sage-field="ProjectileDetonationFX" value="${escapeHtml(f.get('projectiledetonationfx')?.value ?? '')}" placeholder="Explosion FXList on projectile impact" />
+                  <div class="filter-row" style="margin-top:6px">
+                    ${[
+                      ['Tank Shell', 'WeaponFX_GenericTankShellDetonation'],
+                      ['Nuclear Cannon', 'WeaponFX_NukeCannonDetonation'],
+                      ['SCUD Missile', 'WeaponFX_ScudMissileDetonation'],
+                      ['Rocket Buggy', 'WeaponFX_RocketBuggyMissileDetonation'],
+                      ['Artillery Barrage', 'WeaponFX_ArtilleryShellDetonation'],
+                      ['Fuel-Air / MOAB', 'FX_FuelAirBombDetonation'],
+                    ]
+                      .map(
+                        ([lbl, val]) =>
+                          `<button type="button" class="chip ${(f.get('projectiledetonationfx')?.value || '').toLowerCase() === val.toLowerCase() ? 'active' : ''}" data-swpn-fx-field="ProjectileDetonationFX" data-swpn-fx-val="${val}">💥 ${lbl}</button>`
+                      )
+                      .join('')}
+                  </div>
+                  <div class="field-desc">FXList explosion visual &amp; sound played on detonation.</div>
+                </div>
+                <div class="field-item">
+                  <span class="field-label">FireFX</span>
+                  <input type="text" class="mono-input" list="sage-wpn-fx-list" data-sage-field="FireFX" value="${escapeHtml(f.get('firefx')?.value ?? '')}" placeholder="Muzzle flash / firing FXList" />
+                  <div class="field-desc">Visual muzzle flash &amp; firing FXList.</div>
+                </div>
+                <div class="field-item">
+                  <span class="field-label">ProjectileDetonationOCL</span>
+                  <input type="text" class="mono-input" list="sage-wpn-ocl-list" data-sage-field="ProjectileDetonationOCL" value="${escapeHtml(f.get('projectiledetonationocl')?.value ?? '')}" placeholder="Optional OCL spawned on impact" />
+                  <div class="field-desc">ObjectCreationList spawned at detonation (radiation, shrapnel, firestorms).</div>
+                </div>
+              </div>
+              <datalist id="sage-wpn-fx-list">
+                ${(idx.fxList || []).map((fx) => `<option value="${escapeHtml(fx)}"></option>`).join('')}
+              </datalist>
+              <datalist id="sage-wpn-ocl-list">
+                ${(idx.oclList || []).map((o) => `<option value="${escapeHtml(o)}"></option>`).join('')}
+              </datalist>
+            </div>
+            <div class="panel">
               <div class="panel-title"><span>Weapon Parameters (Weapon.ini)</span></div>
               <div class="field-grid">
                 ${sageInputField('PrimaryDamage', f.get('primarydamage')?.value ?? '', 'number', 'Base damage per shot.', 'step="5"')}
@@ -669,6 +745,12 @@ export function renderSageWeaponsView(container, ctx) {
     container.querySelectorAll('[data-sage-field]').forEach((el) => {
       el.addEventListener('change', (e) => {
         ctx.setSageField(sel.filename, sel.name, el.dataset.sageField, e.target.value.trim());
+      });
+    });
+    container.querySelectorAll('[data-swpn-fx-field]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.setSageField(sel.filename, sel.name, btn.dataset.swpnFxField, btn.dataset.swpnFxVal);
+        ctx.toast(`Set ${sel.name} ${btn.dataset.swpnFxField}`);
       });
     });
     container.querySelector('#btn-swpn-2x')?.addEventListener('click', () => {

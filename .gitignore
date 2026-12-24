@@ -1,5 +1,10 @@
-# Extracted original game INI/CSF files (belong to EA/Westwood — extracted locally from your own install)
-originals/
+# Game archive files (.MIX / .BIG / .CSF) are NEVER committed — bring your own legal install
+*.mix
+*.MIX
+*.big
+*.BIG
+*.csf
+*.CSF
 
 # User-created mod projects & local machine paths
 mods/

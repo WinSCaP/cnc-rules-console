@@ -23,7 +23,7 @@ import {
   previewSageBulkChanges,
   SAGE_MOD_PRESETS,
 } from '../public/js/sageEngine.js';
-import { getGameProfile } from '../public/js/gameProfiles.js';
+import { getGameProfile, EXPLOSION_PRESETS } from '../public/js/gameProfiles.js';
 import {
   indexMergedSections,
   computeObjectTelemetry,
@@ -483,8 +483,54 @@ test('HTTP server strictly protects originals, saves isolated mods & generates R
     const ccmod = JSON.parse(await fs.readFile(path.join(remData.outputDir, 'ccmod.json'), 'utf8'));
     assert.equal(ccmod.game_type, 'RA');
     await fs.access(path.join(remData.outputDir, 'DATA', 'RULES.INI'));
+    // 5. Explosion anim endpoint degrades cleanly (404) when MIX dir is not configured
+    const animRes = await fetch(`${base}/api/games/ra1/anim/6.png`);
+    assert.equal(animRes.status, 404);
   } finally {
     server.close();
     await fs.rm(tmpBase, { recursive: true, force: true });
   }
+});
+
+test('explosion image editing works across RA1, YR, and SAGE engines', () => {
+  assert.ok(EXPLOSION_PRESETS.ra1.length >= 6);
+  assert.ok(EXPLOSION_PRESETS.ts.length >= 5);
+  assert.ok(EXPLOSION_PRESETS.ra2.length >= 6);
+  assert.ok(EXPLOSION_PRESETS.yr.length >= 8);
+
+  // RA1 warhead Explosion=6 (Atomic Nuke)
+  const ra1Doc = parseIni(SAMPLE_RA1_RULES, { filename: 'Rules.ini' });
+  setValue(ra1Doc, 'AP', 'Explosion', '6');
+  assert.match(serializeIni(ra1Doc), /\[AP\][\s\S]*Explosion=6/);
+
+  // YR warhead AnimList & unit Explosion
+  const yrDoc = parseIni(SAMPLE_YR_RULES, { filename: 'rulesmd.ini' });
+  setValue(yrDoc, 'AP', 'AnimList', 'NUKEANIM');
+  setValue(yrDoc, 'SREF', 'Explosion', 'DEMTEXP');
+  const yrOut = serializeIni(yrDoc);
+  assert.match(yrOut, /AnimList=NUKEANIM/);
+  assert.match(yrOut, /Explosion=DEMTEXP/);
+
+  // SAGE Weapon ProjectileDetonationFX / FireFX & Object DeathFX injection + update
+  const origVeh = parseSageIni(SAMPLE_SAGE_VEHICLE, 'Data/INI/Object/AmericaVehicle.ini');
+  const origWpn = parseSageIni(SAMPLE_SAGE_WEAPON, 'Data/INI/Weapon.ini');
+  const veh = cloneSageDoc(origVeh);
+  const wpn = cloneSageDoc(origWpn);
+
+  assert.equal(setSageBlockField(wpn, 'CrusaderTankGun', 'ProjectileDetonationFX', 'WeaponFX_NukeCannonDetonation'), true);
+  assert.equal(setSageBlockField(wpn, 'CrusaderTankGun', 'FireFX', 'WeaponFX_GenericTankGunNoTracer'), true);
+  assert.equal(setSageBlockField(veh, 'AmericaTankCrusader', 'DeathFX', 'FX_Nuke'), true);
+  // Updating injected DeathFX modifies in place cleanly
+  assert.equal(setSageBlockField(veh, 'AmericaTankCrusader', 'DeathFX', 'FX_FuelAirBombDetonation'), true);
+
+  const diffs = diffSageDocs(
+    { 'Data/INI/Object/AmericaVehicle.ini': origVeh, 'Data/INI/Weapon.ini': origWpn },
+    { 'Data/INI/Object/AmericaVehicle.ini': veh, 'Data/INI/Weapon.ini': wpn }
+  );
+  assert.ok(diffs.some((d) => d.section === 'CrusaderTankGun' && d.key === 'ProjectileDetonationFX' && d.newValue === 'WeaponFX_NukeCannonDetonation'));
+  assert.ok(diffs.some((d) => d.section === 'AmericaTankCrusader' && d.key === 'DeathFX' && d.newValue === 'FX_FuelAirBombDetonation'));
+
+  const idx = indexSageWorkspace({ 'Data/INI/Object/AmericaVehicle.ini': veh, 'Data/INI/Weapon.ini': wpn });
+  assert.ok(idx.fxList.includes('WeaponFX_NukeCannonDetonation'));
+  assert.ok(idx.fxList.includes('FX_FuelAirBombDetonation'));
 });

@@ -1,5 +1,6 @@
 import { parseBool, getValue } from '../iniEngine.js';
 import { CATEGORIES, getFriendlyName } from '../ra1Catalog.js';
+import { EXPLOSION_PRESETS } from '../gameProfiles.js';
 import {
   indexMergedSections,
   computeObjectTelemetry,
@@ -28,6 +29,23 @@ function cameoImgHtml(ctx, code, cls = 'cameo-thumb') {
   if (!ctx.mixReady) return '';
   const url = `/api/games/${encodeURIComponent(ctx.profile.id)}/cameo/${encodeURIComponent(code)}.png`;
   return `<img class="${cls}" src="${url}" alt="${escapeHtml(code)}" loading="lazy" onerror="this.style.display='none'" />`;
+}
+
+function animImgHtml(ctx, animCode, cls = 'explosion-thumb') {
+  if (!ctx.mixReady || !animCode) return '';
+  const url = `/api/games/${encodeURIComponent(ctx.profile.id)}/anim/${encodeURIComponent(animCode)}.png`;
+  return `<img class="${cls}" src="${url}" alt="${escapeHtml(animCode)}" loading="lazy" onerror="this.style.display='none'" />`;
+}
+
+function getAvailableAnimations(mergedView) {
+  const sec = mergedView.getSection('Animations');
+  if (!sec) return [];
+  const out = [];
+  for (const entry of sec.entries.values()) {
+    const v = (entry.value || '').trim();
+    if (v) out.push(v);
+  }
+  return Array.from(new Set(out)).sort();
 }
 
 export function renderUnitsView(container, ctx) {
@@ -222,6 +240,7 @@ function renderObjectDetail(obj, ctx, weaponNames) {
     if (gName === 'Mobility' || gName === 'Mobility & Transport') return !isBuilding || hasAnyKey(sec, keys);
     return true;
   });
+  const animListOptions = profile.engine !== 'ra1' ? getAvailableAnimations(ctx.mergedView) : [];
 
   // Only show extra keys if <= 25 so huge RA2 building sections don't overwhelm with visual/sound clutter,
   // while keeping an expandable toggle for all remaining INI keys
@@ -309,7 +328,9 @@ function renderObjectDetail(obj, ctx, weaponNames) {
                   ctx.mergedView.getEntry(obj.code, key),
                   isKeyModified(key),
                   weaponNames,
-                  profile
+                  profile,
+                  ctx,
+                  animListOptions
                 )
               )
               .join('')}
@@ -399,12 +420,63 @@ function renderWeaponCard(label, w, profile) {
   `;
 }
 
-function renderFieldControl(obj, key, meta, entry, modified, weaponNames, profile) {
+function renderFieldControl(obj, key, meta, entry, modified, weaponNames, profile, ctx, animListOptions = []) {
   const val = entry ? entry.value : '';
   const sourceBadge =
     entry && profile.overlayFile && entry.source === profile.overlayFile
       ? `<span class="tag tag-aftermath" title="Value comes from ${escapeHtml(profile.overlayFile)}">${profile.id === 'ts' ? 'FS' : 'AM'}</span>`
       : '';
+
+  if (meta.type === 'explosion') {
+    const presets = EXPLOSION_PRESETS[profile.id] || EXPLOSION_PRESETS[profile.engine] || [];
+    const currentAnims = val.split(',').map((s) => s.trim()).filter(Boolean);
+    const dlId = `anim-datalist-${obj.code}-${key}`;
+    return `
+      <div class="field-item ${modified ? 'is-modified' : ''}" style="grid-column:1 / -1">
+        <div class="field-label-row">
+          <span class="field-label">💥 ${key}</span>
+          ${sourceBadge}
+        </div>
+        <input type="text" class="mono-input" data-key="${key}" list="${escapeHtml(dlId)}" value="${escapeHtml(val)}" placeholder="e.g. TWLT070,S_BANG48 or NUKEANIM" />
+        ${
+          animListOptions.length
+            ? `<datalist id="${escapeHtml(dlId)}">${animListOptions.map((a) => `<option value="${escapeHtml(a)}"></option>`).join('')}</datalist>`
+            : ''
+        }
+        ${
+          currentAnims.length
+            ? `<div class="explosion-preview-row">
+                ${currentAnims
+                  .slice(0, 6)
+                  .map(
+                    (a) => `<span class="explosion-badge">${animImgHtml(ctx, a, 'explosion-thumb-sm')}<span>${escapeHtml(a)}</span></span>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        ${
+          presets.length
+            ? `<div class="explosion-strip">
+                ${presets
+                  .map(
+                    (p) => `
+                    <button type="button" class="explosion-card ${val.trim().toUpperCase() === p.value.toUpperCase() ? 'active' : ''}" data-exp-key="${key}" data-exp-val="${escapeHtml(p.value)}" title="${escapeHtml(p.desc)}">
+                      ${animImgHtml(ctx, p.preview, 'explosion-thumb')}
+                      <div>
+                        <div class="explosion-card-title">${escapeHtml(p.label)}</div>
+                        <div class="explosion-card-sub">${escapeHtml(p.preview || 'None')}</div>
+                      </div>
+                    </button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        <div class="field-desc">${escapeHtml(meta.desc)}</div>
+      </div>
+    `;
+  }
 
   if (meta.type === 'owner') {
     const parsed = parseOwner(val, profile);
@@ -569,6 +641,13 @@ function wireObjectDetailEvents(container, obj, ctx) {
   detail.querySelectorAll('[data-key]').forEach((el) => {
     el.addEventListener('change', (e) => {
       ctx.setField(obj.code, el.dataset.key, e.target.value.trim());
+    });
+  });
+
+  detail.querySelectorAll('[data-exp-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ctx.setField(obj.code, btn.dataset.expKey, btn.dataset.expVal);
+      ctx.toast(`Updated [${obj.code}] ${btn.dataset.expKey}`);
     });
   });
 

@@ -105,6 +105,7 @@ export function rebuildSageIndex(doc) {
           bodyHealth: {},         // MaxHealth / InitialHealth inside Body block
           weapons: {},            // PRIMARY / SECONDARY / TERTIARY from default WeaponSet
           armorSet: null,         // { value, lineIndex } from default ArmorSet
+          deathFx: null,          // { value, lineIndex } from FXListDie / SlowDeathBehavior
           prereqs: [],            // [{ value, lineIndex }]
         };
         depth = 1;
@@ -188,6 +189,10 @@ export function rebuildSageIndex(doc) {
         if (kLower === 'object') {
           current.prereqs.push({ value: kv.val, lineIndex: i });
         }
+      } else if (sub.type === 'behavior') {
+        if (kLower === 'deathfx' && !current.deathFx) {
+          current.deathFx = { value: kv.val, lineIndex: i, kind: 'deathfx' };
+        }
       }
     }
   }
@@ -269,6 +274,26 @@ export function setSageBlockField(doc, blockName, fieldKey, newValue) {
   if (fieldKey === 'ArmorName') {
     if (!block.armorSet) return false;
     doc.lines[block.armorSet.lineIndex] = replaceLineValue(doc.lines[block.armorSet.lineIndex], strVal);
+    rebuildSageIndex(doc);
+    return true;
+  }
+
+  if (fieldKey === 'DeathFX') {
+    if (block.deathFx) {
+      doc.lines[block.deathFx.lineIndex] = replaceLineValue(doc.lines[block.deathFx.lineIndex], strVal);
+      rebuildSageIndex(doc);
+      return true;
+    }
+    if (!strVal) return false;
+    // Inject a clean FXListDie behavior right before block End
+    const tag = `ModuleTag_CustomDeathFX_${Math.abs(block.name.length * 37 + 99)}`;
+    doc.lines.splice(
+      block.endLine,
+      0,
+      `  Behavior = FXListDie ${tag}`,
+      `    DeathFX = ${strVal}`,
+      `  End`
+    );
     rebuildSageIndex(doc);
     return true;
   }
@@ -381,6 +406,18 @@ export function diffSageDocs(origDocs, curDocs) {
         });
       }
 
+      // DeathFX
+      if (cb.deathFx?.value !== ob.deathFx?.value) {
+        changes.push({
+          file: fname,
+          section: cb.name,
+          key: 'DeathFX',
+          oldValue: ob.deathFx?.value,
+          newValue: cb.deathFx?.value,
+          type: ob.deathFx ? 'modified' : 'added',
+        });
+      }
+
       // Armor.ini entries
       if (cb.type.toLowerCase() === 'armor') {
         const origA = new Map(ob.armorEntries.map((e) => [e.damageType, e.value]));
@@ -484,12 +521,20 @@ export function indexSageWorkspace(docs, csfStrings = {}) {
 
   const weaponMap = new Map();
   const armorMap = new Map();
+  const fxSet = new Set();
+  const oclSet = new Set();
 
   for (const doc of Object.values(docs)) {
     for (const blk of doc.blocks) {
       const t = blk.type.toLowerCase();
       if (t === 'weapon') {
         const stats = computeSageWeaponDps(blk);
+        const fireFx = blk.fields.get('firefx')?.value;
+        const detFx = blk.fields.get('projectiledetonationfx')?.value;
+        const detOcl = blk.fields.get('projectiledetonationocl')?.value;
+        if (fireFx) fxSet.add(fireFx);
+        if (detFx) fxSet.add(detFx);
+        if (detOcl) oclSet.add(detOcl);
         const item = { block: blk, name: blk.name, filename: doc.filename, stats, usedBy: [] };
         weapons.push(item);
         weaponMap.set(blk.name.toLowerCase(), item);
@@ -545,6 +590,8 @@ export function indexSageWorkspace(docs, csfStrings = {}) {
         const primaryWpn = blk.weapons.PRIMARY?.value || '';
         const secondaryWpn = blk.weapons.SECONDARY?.value || '';
         const armorName = blk.armorSet?.value || '';
+        const deathFx = blk.deathFx?.value || '';
+        if (deathFx) fxSet.add(deathFx);
 
         let category = 'special';
         if (kindOf.includes('AIRCRAFT') || sorting === 'AIRCRAFT') category = 'aircraft';
@@ -576,6 +623,7 @@ export function indexSageWorkspace(docs, csfStrings = {}) {
           primary: primaryWpn,
           secondary: secondaryWpn,
           armorName,
+          deathFx,
           prereqs: blk.prereqs.map((p) => p.value),
         });
       }
@@ -599,6 +647,8 @@ export function indexSageWorkspace(docs, csfStrings = {}) {
     gameData,
     weaponMap,
     armorMap,
+    fxList: Array.from(fxSet).sort(),
+    oclList: Array.from(oclSet).sort(),
   };
 }
 
