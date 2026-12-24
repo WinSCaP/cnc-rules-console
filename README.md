@@ -4,6 +4,19 @@ A **zero-dependency**, cross-platform web-based INI rules editor for classic **C
 
 Edit unit & building costs, rebalance entire factions in one click, swap **explosion images** with live sprite previews, inspect live DPS against every armor class, tweak superweapons, crates, AI, camera height, and export clean mods — **without ever touching or corrupting your original game files**.
 
+## Page Index
+
+- [Supported Games & Deep-Dive Modding Guides (7 Titles)](#supported-games--deep-dive-modding-guides-7-titles)
+  - [Red Alert 1 (+ Aftermath)](docs/games/red-alert-1.md) · [Red Alert Remastered](docs/games/red-alert-remastered.md) · [Tiberian Sun (+ Firestorm)](docs/games/tiberian-sun.md) · [Red Alert 2](docs/games/red-alert-2.md) · [Yuri's Revenge](docs/games/yuris-revenge.md) · [Generals](docs/games/generals.md) · [Zero Hour](docs/games/zero-hour.md)
+- [Screenshots](#screenshots)
+- [Key Features](#key-features)
+- [Quick Start](#quick-start) ([Windows](#windows) · [macOS & Linux](#macos--linux) · [CLI Flags](#optional-cli-commands--flags))
+- [How to Play Your Saved Mods](#how-to-play-your-saved-mods)
+- [Auto-Detection Paths](#auto-detection-paths)
+- [Bigger C&C Modding Websites & Community Hubs](#bigger-cc-modding-websites--community-hubs)
+- [Tribute: Olaf van der Spek is a Hero](#tribute-olaf-van-der-spek-is-a-hero)
+- [Legal & Trademark Notice](#legal--trademark-notice) · [Security](#security) · [License](#license)
+
 > **Included `.INI` Files vs. Bring Your Own `.MIX` / `.BIG` Files:**
 > - **All base `.INI` rules files for all 7 games are included** in [`originals/`](originals/) (strictly read-only), so you can clone this repo and start browsing, editing, and exporting mods immediately.
 > - **`.MIX` and `.BIG` game archives are NOT included** in this repository. To see in-game **unit/building cameo icons** and **live explosion `.SHP` sprite previews**, point the editor at your own legal installation of the game(s) (Steam, EA App, Origin, or CD) — or let auto-detection find them automatically.
