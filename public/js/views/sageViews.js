@@ -316,8 +316,8 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
       ${
         priWpn || secWpn
           ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:6px">
-              ${priWpn ? renderSageWeaponMini('Primary Weapon', priWpn) : ''}
-              ${secWpn ? renderSageWeaponMini('Secondary Weapon', secWpn) : ''}
+              ${priWpn ? renderSageWeaponMini('Primary Weapon', priWpn, 'PrimaryWeapon', weaponNames, !obj.block.weapons.PRIMARY) : ''}
+              ${secWpn ? renderSageWeaponMini('Secondary Weapon', secWpn, 'SecondaryWeapon', weaponNames, !obj.block.weapons.SECONDARY) : ''}
             </div>`
           : ''
       }
@@ -340,6 +340,14 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
         ? `<div class="panel">
             <div class="panel-title"><span>Core Attributes &amp; Weapons</span></div>
             <div class="field-grid">
+              <div class="field-item">
+                <span class="field-label">PrimaryWeapon</span>
+                <select data-sage-field="PrimaryWeapon" ${!obj.block.weapons.PRIMARY ? 'disabled' : ''}>
+                  <option value="">(none)</option>
+                  ${weaponNames.map((w) => `<option value="${escapeHtml(w)}" ${obj.primary.toLowerCase() === w.toLowerCase() ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}
+                </select>
+                <div class="field-desc">Primary weapon in default WeaponSet.</div>
+              </div>
               <div class="field-item">
                 <span class="field-label">SecondaryWeapon</span>
                 <select data-sage-field="SecondaryWeapon" ${!obj.block.weapons.SECONDARY ? 'disabled' : ''}>
@@ -406,15 +414,22 @@ function renderSageObjectDetail(obj, ctx, weaponNames, armorNames) {
   `;
 }
 
-function renderSageWeaponMini(label, w) {
+function renderSageWeaponMini(label, w, slotKey, weaponNames = [], disabled = false) {
   return `
     <div class="weapon-card">
-      <div class="weapon-card-header">
-        <div>
+      <div class="weapon-card-header" style="gap:8px">
+        <div style="flex:1;min-width:0">
           <span class="stat-label">${label}</span>
-          <div style="font-weight:700;font-family:var(--font-mono)">${escapeHtml(w.name)}</div>
+          ${
+            slotKey
+              ? `<select data-sage-field="${escapeHtml(slotKey)}" ${disabled ? 'disabled' : ''} style="width:100%;margin-top:3px;font-family:var(--font-mono);font-weight:700;padding:4px 7px">
+                  <option value="">(none)</option>
+                  ${weaponNames.map((opt) => `<option value="${escapeHtml(opt)}" ${w.name.toLowerCase() === opt.toLowerCase() ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('')}
+                </select>`
+              : `<div style="font-weight:700;font-family:var(--font-mono)">${escapeHtml(w.name)}</div>`
+          }
         </div>
-        <button class="btn btn-sm" data-jump-sage-wpn="${escapeHtml(w.name)}">Edit Weapon →</button>
+        <button class="btn btn-sm" data-jump-sage-wpn="${escapeHtml(w.name)}" style="align-self:flex-end">Edit Weapon →</button>
       </div>
       <div style="font-size:11.5px;color:var(--text-dim);font-family:var(--font-mono)">
         Dmg <b>${w.damage}</b> · DPS <b>${w.dps}</b> · Rng <b>${w.range}</b> · Delay <b>${w.delayMs}ms</b>${w.clipSize > 0 ? ` · Clip ${w.clipSize} (${w.clipReloadMs}ms)` : ''} · <b>${escapeHtml(w.damageType)}</b>

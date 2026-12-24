@@ -228,8 +228,8 @@ function renderObjectDetail(obj, ctx, weaponNames) {
   const isBuilding = obj.category === 'buildings' || obj.category === 'defenses';
   const isInfantry = obj.category === 'infantry';
 
-  // Keys already edited inline in the top Hero Quick-Mod Strip
-  const heroKeys = new Set(['Cost', 'Strength', 'Armor', 'TechLevel', 'Primary', isBuilding ? 'Power' : 'Speed']);
+  // Keys already edited inline in the top Hero Quick-Mod Strip (keep Primary in Core too so all weapon slots stay grouped!)
+  const heroKeys = new Set(['Cost', 'Strength', 'Armor', 'TechLevel', isBuilding ? 'Power' : 'Speed']);
   const visualKeys = new Set(['Explosion', 'DebrisAnims', 'Image', 'Name']);
 
   // Partition unitKeyMeta cleanly into Core, Flags (booleans), and Visuals/Art
@@ -361,9 +361,23 @@ function renderObjectDetail(obj, ctx, weaponNames) {
       ${
         telemetry.primary || telemetry.secondary || telemetry.elitePrimary
           ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px;margin-top:6px">
-              ${telemetry.primary ? renderWeaponCard('Primary Weapon', telemetry.primary, profile) : ''}
-              ${telemetry.secondary ? renderWeaponCard('Secondary Weapon', telemetry.secondary, profile) : ''}
-              ${telemetry.elitePrimary ? renderWeaponCard('★ Elite Primary', telemetry.elitePrimary, profile) : ''}
+              ${telemetry.primary ? renderWeaponCard('Primary Weapon', telemetry.primary, profile, heroWeaponKey, weaponNames) : ''}
+              ${telemetry.secondary ? renderWeaponCard('Secondary Weapon', telemetry.secondary, profile, 'Secondary', weaponNames) : ''}
+              ${
+                telemetry.elitePrimary
+                  ? renderWeaponCard(
+                      '★ Elite Primary',
+                      telemetry.elitePrimary,
+                      profile,
+                      profile.engine === 'ts'
+                        ? 'Elite'
+                        : ctx.mergedView.getValue(obj.code, 'ElitePrimary')
+                          ? 'ElitePrimary'
+                          : 'EliteWeapon1',
+                      weaponNames
+                    )
+                  : ''
+              }
             </div>`
           : ''
       }
@@ -531,25 +545,37 @@ function hasAnyKey(sec, keys) {
   return keys.some((k) => sec.entries.has(k.toLowerCase()));
 }
 
-function renderWeaponCard(label, w, profile) {
+function renderWeaponCard(label, w, profile, weaponKey, weaponNames = []) {
   // Show key armor classes compactly (5 for RA1, top 5 representative for RA2/YR with tooltip)
   const displayArmors =
     profile.engine === 'ra1'
       ? profile.armorTypes
       : ['none', 'light', 'medium', 'heavy', 'concrete'];
 
+  const opts = new Set(weaponNames);
+  if (w.name) opts.add(w.name);
+
   return `
     <div class="weapon-card">
-      <div class="weapon-card-header">
-        <div>
-          <span class="stat-label">${label}</span>
-          <div style="font-weight:700;font-family:var(--font-mono)">
-            ${escapeHtml(w.name)}
+      <div class="weapon-card-header" style="gap:8px">
+        <div style="flex:1;min-width:0">
+          <div class="inline-flex" style="gap:5px">
+            <span class="stat-label">${label}</span>
             ${w.aa ? '<span class="tag tag-allies">AA</span>' : ''}
             ${w.asw ? '<span class="tag tag-both">ASW</span>' : ''}
           </div>
+          ${
+            weaponKey
+              ? `<select data-key="${escapeHtml(weaponKey)}" style="width:100%;margin-top:3px;font-family:var(--font-mono);font-weight:700;padding:4px 7px" title="Change ${label}">
+                  <option value="">(none)</option>
+                  ${Array.from(opts)
+                    .map((opt) => `<option value="${escapeHtml(opt)}" ${w.name.toLowerCase() === opt.toLowerCase() ? 'selected' : ''}>${escapeHtml(opt)}</option>`)
+                    .join('')}
+                </select>`
+              : `<div style="font-weight:700;font-family:var(--font-mono)">${escapeHtml(w.name)}</div>`
+          }
         </div>
-        <button class="btn btn-sm" data-jump-weapon="${escapeHtml(w.name)}">Edit Weapon →</button>
+        <button class="btn btn-sm" data-jump-weapon="${escapeHtml(w.name)}" style="align-self:flex-end">Edit Weapon →</button>
       </div>
       <div style="font-size:11.5px;color:var(--text-dim);font-family:var(--font-mono)">
         Dmg <b>${w.damage}</b>${w.burst > 1 ? ` ×${w.burst}` : ''} · ROF <b>${w.rof}</b> (${w.shotsPerSec}/s) · Rng <b>${w.range}</b> · WH <b>${escapeHtml(w.warheadName)}</b>
