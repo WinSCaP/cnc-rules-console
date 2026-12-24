@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C&amp;C Rules Command Console — RA1 / TS / RA2 / YR / Generals / Zero Hour</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Tactical Command Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-emblem" title="Red Alert Rules Command Console">★</div>
+        <div class="brand-text">
+          <h1>C&amp;C <span class="accent">RULES CONSOLE</span></h1>
+          <div class="brand-sub" id="workspace-path">Loading games...</div>
+        </div>
+      </div>
+
+      <!-- Game Switcher -->
+      <div class="game-switcher" id="game-switcher" title="Switch between RA1, RA Remastered, Tiberian Sun, RA2, Yuri's Revenge, Generals, and Zero Hour">
+        <button class="game-pill active" data-game="ra1">RA1</button>
+        <button class="game-pill" data-game="ra1r">RA Remastered</button>
+        <button class="game-pill" data-game="ts">Tiberian Sun</button>
+        <button class="game-pill" data-game="ra2">RA2</button>
+        <button class="game-pill" data-game="yr">Yuri's Revenge</button>
+        <button class="game-pill" data-game="generals">Generals</button>
+        <button class="game-pill" data-game="zh">Zero Hour</button>
+      </div>
+
+      <div class="topbar-controls">
+        <span class="protected-pill" title="Original INI folders are strictly read-only. All saves go safely into mods/">
+          🔒 ORIGINALS PROTECTED
+        </span>
+
+        <button class="mix-pill" id="btn-mix-status" title="Configure optional Steam/CD MIX folder to display real game cameo images">
+          🖼️ MIX Art: Off
+        </button>
+
+        <!-- Expansion overlay target/merge controls (RA1 Aftermath / TS Firestorm) -->
+        <div class="control-pill" id="ra1-target-pill" title="Choose which INI file receives edits">
+          <span class="pill-label">TARGET</span>
+          <select id="edit-target-select">
+            <option value="Rules.ini">Rules.ini</option>
+            <option value="AFTRMATH.INI">AFTRMATH.INI</option>
+          </select>
+        </div>
+
+        <label class="control-pill checkbox-pill" id="ra1-overlay-pill" title="Overlay expansion INI on top of base rules">
+          <input type="checkbox" id="aftermath-overlay-toggle" checked />
+          <span id="overlay-toggle-label">AFTERMATH</span>
+        </label>
+
+        <div class="btn-group">
+          <button class="btn btn-icon" id="btn-undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+          <button class="btn btn-icon" id="btn-redo" title="Redo (Ctrl+Y)" disabled>↷</button>
+        </div>
+
+        <button class="btn btn-status" id="btn-jump-diff" title="View all unsaved modifications & saved mods">
+          <span class="dot" id="dirty-dot"></span>
+          <span id="change-count">0 changes</span>
+        </button>
+
+        <button class="btn btn-status" id="btn-jump-lint" title="View validation issues">
+          <span id="lint-summary">Lint: OK</span>
+        </button>
+
+        <div class="mod-save-box" title="Save your changes as an isolated Mod Project (originals are never overwritten)">
+          <input type="text" id="mod-name-input" value="my-custom-mod" placeholder="Mod name..." />
+          <button class="btn btn-primary" id="btn-save-mod">Save Mod</button>
+        </div>
+
+        <button class="btn btn-secondary" id="btn-import-ini" title="Load a local .ini file from your computer">Import INI</button>
+        <input type="file" id="import-file-input" accept=".ini,.INI,.txt" hidden />
+      </div>
+    </header>
+
+    <!-- Main Body -->
+    <div class="main-layout">
+      <!-- Left Navigation Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-section-label">ARSENAL &amp; FORCES</div>
+        <button class="nav-btn active" data-tab="units">
+          <span class="nav-icon">🛡️</span>
+          <span>Units &amp; Buildings</span>
+          <span class="nav-badge" id="badge-units">0</span>
+        </button>
+        <button class="nav-btn" data-tab="bulk">
+          <span class="nav-icon">⚡</span>
+          <span>Side Bulk Editor</span>
+        </button>
+        <button class="nav-btn" data-tab="techtree">
+          <span class="nav-icon">🌿</span>
+          <span>Tech Tree</span>
+        </button>
+
+        <div class="sidebar-section-label">ORDNANCE &amp; COMBAT</div>
+        <button class="nav-btn" data-tab="weapons">
+          <span class="nav-icon">💥</span>
+          <span>Weapons &amp; DPS</span>
+          <span class="nav-badge" id="badge-weapons">0</span>
+        </button>
+        <button class="nav-btn" data-tab="warheads">
+          <span class="nav-icon">🎯</span>
+          <span>Warheads &amp; Projectiles</span>
+        </button>
+
+        <div class="sidebar-section-label">STRATEGY &amp; WORLD</div>
+        <button class="nav-btn" data-tab="countries">
+          <span class="nav-icon">🚩</span>
+          <span>Countries &amp; Difficulty</span>
+        </button>
+        <button class="nav-btn" data-tab="general">
+          <span class="nav-icon">⚙️</span>
+          <span>Global Rules &amp; AI</span>
+        </button>
+        <button class="nav-btn" data-tab="crates">
+          <span class="nav-icon">📦</span>
+          <span>Crates &amp; Terrain</span>
+        </button>
+        <button class="nav-btn" data-tab="tutorial" id="nav-tutorial">
+          <span class="nav-icon">💬</span>
+          <span>Mission Strings</span>
+        </button>
+
+        <div class="sidebar-section-label">MODDING &amp; EXPORT</div>
+        <button class="nav-btn" data-tab="presets">
+          <span class="nav-icon">🎛️</span>
+          <span>Mod Presets</span>
+        </button>
+        <button class="nav-btn" data-tab="diff">
+          <span class="nav-icon">📋</span>
+          <span>Mods, Diff &amp; Export</span>
+          <span class="nav-badge badge-warn" id="badge-changes">0</span>
+        </button>
+        <button class="nav-btn" data-tab="raw">
+          <span class="nav-icon">📄</span>
+          <span>Raw INI Inspector</span>
+        </button>
+
+        <div class="sidebar-footer">
+          <div class="faction-legend" id="faction-legend">
+            <span class="tag tag-allies" id="legend-side1">ALLIES</span>
+            <span class="tag tag-soviet" id="legend-side2">SOVIET</span>
+            <span class="tag tag-yuri" id="legend-yuri" style="display:none">YURI</span>
+            <span class="tag tag-gla" id="legend-gla" style="display:none">GLA</span>
+            <span class="tag tag-both">SHARED</span>
+          </div>
+          <div class="sidebar-hint">Originals are read-only. Mods save to <code>mods/</code></div>
+        </div>
+      </aside>
+
+      <!-- Active View Container -->
+      <main class="content" id="view-container">
+        <div class="loading-state">Initializing EVA Command Console...</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

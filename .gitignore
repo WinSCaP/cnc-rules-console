@@ -1,0 +1,11 @@
+# Extracted original game INI/CSF files (belong to EA/Westwood — extracted locally from your own install)
+originals/
+
+# User-created mod projects & local machine paths
+mods/
+mix-config.json
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
+*.log
