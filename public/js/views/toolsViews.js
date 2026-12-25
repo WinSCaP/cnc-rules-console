@@ -253,11 +253,18 @@ export function renderDiffView(container, ctx) {
     <div class="panel">
       <div class="panel-title">
         <span>Rule Validator / Linter (${issues.length} findings)</span>
-        ${
-          hasCameraTypo
-            ? '<button class="btn btn-sm btn-success" id="btn-fix-camera-typo">Fix Westwood [Camera] Inivisble → Invisible</button>'
-            : ''
-        }
+        <div class="btn-group">
+          ${
+            issues.some((i) => i.fix)
+              ? `<button class="btn btn-sm btn-primary" id="btn-autofix-crash-risks">🛡️ Auto-Fix ${issues.filter((i) => i.fix).length} Engine Limit${issues.filter((i) => i.fix).length === 1 ? '' : 's'}</button>`
+              : ''
+          }
+          ${
+            hasCameraTypo
+              ? '<button class="btn btn-sm btn-success" id="btn-fix-camera-typo">Fix Westwood [Camera] Inivisble → Invisible</button>'
+              : ''
+          }
+        </div>
       </div>
       ${
         issues.length === 0
@@ -323,6 +330,10 @@ export function renderDiffView(container, ctx) {
     btn.addEventListener('click', () => {
       ctx.revertKey(btn.dataset.revertFile, btn.dataset.revertSec, btn.dataset.revertKey);
     });
+  });
+
+  container.querySelector('#btn-autofix-crash-risks')?.addEventListener('click', () => {
+    ctx.autoFixCrashRisks();
   });
 
   container.querySelector('#btn-fix-camera-typo')?.addEventListener('click', () => {

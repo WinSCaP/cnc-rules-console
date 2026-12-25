@@ -267,11 +267,11 @@ export const UNIT_KEY_META = {
   Name: { group: 'Identity & Build', type: 'text', desc: 'Custom display name override (used by Ants).' },
 
   // Combat & Durability
-  Strength: { group: 'Combat & Stats', type: 'number', min: 1, step: 25, desc: 'Hit points (HP) of this unit or building.' },
+  Strength: { group: 'Combat & Stats', type: 'number', min: 1, max: 32000, step: 25, desc: 'Hit points (HP) of this unit or building (RA1 max safe: 32000 — >32767 overflows 16-bit HP!).' },
   Armor: { group: 'Combat & Stats', type: 'select', options: ARMOR_TYPES, desc: 'Armor class determining warhead damage multipliers.' },
   Primary: { group: 'Combat & Stats', type: 'weapon', desc: 'Primary weapon section name (or none).' },
   Secondary: { group: 'Combat & Stats', type: 'weapon', desc: 'Secondary weapon section name (or none).' },
-  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 20, step: 1, desc: 'Shroud reveal radius in cells.' },
+  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 10, step: 1, desc: 'Shroud reveal radius in cells (safe engine max: 10 — higher values can crash near map edges!).' },
   GuardRange: { group: 'Combat & Stats', type: 'number', min: 0, max: 50, step: 1, desc: 'Distance to scan for enemies (defaults to weapon range).' },
   Ammo: { group: 'Combat & Stats', type: 'number', min: -1, step: 1, desc: 'Rounds carried before reload (-1 = unlimited).' },
   Reload: { group: 'Combat & Stats', type: 'number', min: 0, step: 1, desc: 'Delay between reloads.' },
@@ -282,7 +282,7 @@ export const UNIT_KEY_META = {
   Invisible: { group: 'Combat & Stats', type: 'bool', desc: 'Completely invisible to enemies (mines).' },
 
   // Mobility
-  Speed: { group: 'Mobility', type: 'number', min: 0, max: 60, step: 1, desc: 'Movement speed (0 for immobile buildings).' },
+  Speed: { group: 'Mobility', type: 'number', min: 0, max: 40, step: 1, desc: 'Movement speed (0 for immobile buildings; keep ground units <= 30 to avoid pathing glitches).' },
   ROT: { group: 'Mobility', type: 'number', min: 0, max: 40, step: 1, desc: 'Rate of Turn for body/turret.' },
   Passengers: { group: 'Mobility', type: 'number', min: 0, max: 20, step: 1, desc: 'Number of passengers transport can carry.' },
   Tracked: { group: 'Mobility', type: 'bool', desc: 'Tracked vehicle (can crush infantry; uses Track terrain speed).' },

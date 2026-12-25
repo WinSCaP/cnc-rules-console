@@ -653,6 +653,158 @@ export function indexSageWorkspace(docs, csfStrings = {}) {
 }
 
 /**
+ * Validate SAGE (Generals / Zero Hour) workspace for hard "Serious Error" crash causes:
+ * - Unbalanced block End tags
+ * - MaxHealth <= 0, BuildCost < 0, BuildTime < 0
+ * - DelayBetweenShots < 33ms (0ms infinite loop / freeze)
+ * - Unknown Primary/Secondary Weapon or ArmorSet references
+ * - Inverted camera height bounds (MaxCameraHeight < MinCameraHeight)
+ */
+export function validateSageWorkspace(docs, index) {
+  const issues = [];
+  if (!index) return issues;
+
+  // 1. Check unbalanced top-level blocks per file
+  for (const [fname, doc] of Object.entries(docs || {})) {
+    let depth = 0;
+    for (let i = 0; i < doc.lines.length; i++) {
+      const clean = stripComment(doc.lines[i]);
+      if (!clean) continue;
+      if (depth === 0 && TOP_BLOCK_RE.test(clean)) {
+        depth = 1;
+      } else if (depth > 0) {
+        if (/^End$/i.test(clean)) depth--;
+        else if (SUB_BLOCK_OPEN_RE.test(clean) && !/^(Body|Draw|Behavior)\s*$/i.test(clean)) depth++;
+      }
+    }
+    if (depth !== 0) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: fname,
+        section: fname.split('/').pop(),
+        key: 'End',
+        message: `CRASH RISK ("Serious Error"): ${fname} has unbalanced block End depth (${depth}).`,
+      });
+    }
+  }
+
+  // 2. Validate Objects
+  for (const obj of index.objects) {
+    if (obj.block.bodyHealth.maxHealth && obj.maxHealth <= 0) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'MaxHealth',
+        message: `CRASH RISK: ${obj.name} (${obj.code}) has MaxHealth=${obj.maxHealth} (must be >= 1).`,
+        fix: { file: obj.filename, blockName: obj.code, key: 'MaxHealth', value: '100' },
+      });
+    }
+    if (obj.cost < 0) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'BuildCost',
+        message: `CRASH RISK: ${obj.name} (${obj.code}) has negative BuildCost=${obj.cost}.`,
+        fix: { file: obj.filename, blockName: obj.code, key: 'BuildCost', value: '100' },
+      });
+    }
+    if (obj.buildTime < 0) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'BuildTime',
+        message: `CRASH RISK: ${obj.name} (${obj.code}) has negative BuildTime=${obj.buildTime}.`,
+        fix: { file: obj.filename, blockName: obj.code, key: 'BuildTime', value: '1' },
+      });
+    }
+    if (obj.primary && obj.primary.toLowerCase() !== 'none' && !index.weaponMap.has(obj.primary.toLowerCase())) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'PrimaryWeapon',
+        message: `CRASH RISK ("Serious Error"): ${obj.code} references unknown PrimaryWeapon "${obj.primary}".`,
+      });
+    }
+    if (obj.secondary && obj.secondary.toLowerCase() !== 'none' && !index.weaponMap.has(obj.secondary.toLowerCase())) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'SecondaryWeapon',
+        message: `CRASH RISK ("Serious Error"): ${obj.code} references unknown SecondaryWeapon "${obj.secondary}".`,
+      });
+    }
+    if (obj.armorName && !index.armorMap.has(obj.armorName.toLowerCase())) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: obj.filename,
+        section: obj.code,
+        key: 'ArmorName',
+        message: `CRASH RISK ("Serious Error"): ${obj.code} references unknown Armor "${obj.armorName}".`,
+      });
+    }
+  }
+
+  // 3. Validate Weapons (DelayBetweenShots <= 0 freeze)
+  for (const w of index.weapons) {
+    const rawDelay = w.block.fields.get('delaybetweenshots')?.value;
+    if (rawDelay !== undefined) {
+      const n = parseFloat(rawDelay);
+      if (!Number.isNaN(n) && n < 33 && n >= 0 && rawDelay.trim() !== '0') {
+        issues.push({
+          severity: 'warning',
+          file: w.filename,
+          section: w.name,
+          key: 'DelayBetweenShots',
+          message: `Weapon ${w.name} DelayBetweenShots=${rawDelay}ms is faster than 1 SAGE logic frame (33ms).`,
+        });
+      } else if (!Number.isNaN(n) && n < 0) {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: w.filename,
+          section: w.name,
+          key: 'DelayBetweenShots',
+          message: `CRASH RISK: Weapon ${w.name} has negative DelayBetweenShots=${rawDelay}.`,
+          fix: { file: w.filename, blockName: w.name, key: 'DelayBetweenShots', value: '100' },
+        });
+      }
+    }
+  }
+
+  // 4. GameData camera sanity
+  if (index.gameData) {
+    const gf = index.gameData.block.fields;
+    const minCam = parseFloat(gf.get('mincameraheight')?.value);
+    const maxCam = parseFloat(gf.get('maxcameraheight')?.value);
+    if (!Number.isNaN(minCam) && !Number.isNaN(maxCam) && maxCam < minCam) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: index.gameData.filename,
+        section: 'GameData',
+        key: 'MaxCameraHeight',
+        message: `CRASH RISK: MaxCameraHeight (${maxCam}) < MinCameraHeight (${minCam}) in GameData.ini.`,
+        fix: { file: index.gameData.filename, blockName: 'GameData', key: 'MaxCameraHeight', value: String(Math.max(310, minCam + 100)) },
+      });
+    }
+  }
+
+  return issues;
+}
+
+/**
  * Preview batch modifications for Generals / Zero Hour by Faction or Sub-General.
  */
 export function previewSageBulkChanges(index, config) {

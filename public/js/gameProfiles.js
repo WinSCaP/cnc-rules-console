@@ -108,7 +108,7 @@ export const RA2_UNIT_KEY_META = {
   EliteSecondary: { group: 'Combat & Stats', type: 'weapon', desc: 'Upgraded secondary weapon when Elite.' },
   Weapon1: { group: 'Combat & Stats', type: 'weapon', desc: 'Multi-weapon slot 1 (used by Prism Tank, IFV, Battle Fortress).' },
   EliteWeapon1: { group: 'Combat & Stats', type: 'weapon', desc: 'Elite multi-weapon slot 1.' },
-  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 20, step: 1, desc: 'Shroud reveal radius in cells.' },
+  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 10, step: 1, desc: 'Shroud reveal radius in cells (safe engine max: 10 — >11 crashes near map edges!).' },
   GuardRange: { group: 'Combat & Stats', type: 'number', min: 0, max: 50, step: 1, desc: 'Enemy scan radius.' },
   Ammo: { group: 'Combat & Stats', type: 'number', min: -1, step: 1, desc: 'Ammo capacity before reload (-1 = unlimited).' },
   Trainable: { group: 'Combat & Stats', type: 'bool', desc: 'Can gain Veteran and Elite ranks from combat.' },
@@ -123,7 +123,7 @@ export const RA2_UNIT_KEY_META = {
   CrateGoodie: { group: 'Combat & Stats', type: 'bool', desc: 'Can spawn from random unit crates.' },
 
   // Mobility & Special
-  Speed: { group: 'Mobility & Transport', type: 'number', min: 0, max: 60, step: 1, desc: 'Movement speed.' },
+  Speed: { group: 'Mobility & Transport', type: 'number', min: 0, max: 40, step: 1, desc: 'Movement speed (keep ground units <= 30 to avoid pathing/bridge glitches).' },
   ROT: { group: 'Mobility & Transport', type: 'number', min: 0, max: 40, step: 1, desc: 'Rate of Turn.' },
   Passengers: { group: 'Mobility & Transport', type: 'number', min: 0, max: 20, step: 1, desc: 'Passenger slots carried.' },
   SizeLimit: { group: 'Mobility & Transport', type: 'number', min: 0, max: 20, step: 1, desc: 'Max passenger Size allowed inside transport.' },
@@ -247,7 +247,7 @@ export const TS_UNIT_KEY_META = {
   Primary: { group: 'Combat & Stats', type: 'weapon', desc: 'Primary weapon section.' },
   Secondary: { group: 'Combat & Stats', type: 'weapon', desc: 'Secondary weapon section.' },
   Elite: { group: 'Combat & Stats', type: 'weapon', desc: 'Upgraded weapon when unit reaches Elite rank.' },
-  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 20, step: 1, desc: 'Shroud reveal radius in cells.' },
+  Sight: { group: 'Combat & Stats', type: 'number', min: 0, max: 10, step: 1, desc: 'Shroud reveal radius in cells (safe engine max: 10 — >11 crashes near map edges!).' },
   GuardRange: { group: 'Combat & Stats', type: 'number', min: 0, max: 50, step: 1, desc: 'Enemy scan radius.' },
   Ammo: { group: 'Combat & Stats', type: 'number', min: -1, step: 1, desc: 'Ammo capacity before reload (-1 = unlimited).' },
   Trainable: { group: 'Combat & Stats', type: 'bool', desc: 'Can gain Veteran and Elite ranks.' },
@@ -260,7 +260,7 @@ export const TS_UNIT_KEY_META = {
   TiberiumHeal: { group: 'Combat & Stats', type: 'bool', desc: 'Heals while standing in Tiberium.' },
   CrateGoodie: { group: 'Combat & Stats', type: 'bool', desc: 'Can spawn from random unit crates.' },
 
-  Speed: { group: 'Mobility & Transport', type: 'number', min: 0, max: 60, step: 1, desc: 'Movement speed.' },
+  Speed: { group: 'Mobility & Transport', type: 'number', min: 0, max: 40, step: 1, desc: 'Movement speed (keep ground units <= 30 to avoid pathing/bridge glitches).' },
   ROT: { group: 'Mobility & Transport', type: 'number', min: 0, max: 40, step: 1, desc: 'Rate of Turn.' },
   Passengers: { group: 'Mobility & Transport', type: 'number', min: 0, max: 20, step: 1, desc: 'Passenger slots carried.' },
   Crusher: { group: 'Mobility & Transport', type: 'bool', desc: 'Can crush infantry.' },

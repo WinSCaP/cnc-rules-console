@@ -21,6 +21,7 @@ import {
   diffSageDocs,
   indexSageWorkspace,
   previewSageBulkChanges,
+  validateSageWorkspace,
   SAGE_MOD_PRESETS,
 } from '../public/js/sageEngine.js';
 import { getGameProfile, EXPLOSION_PRESETS } from '../public/js/gameProfiles.js';
@@ -747,4 +748,57 @@ test('live game deploy applies Rules.ini / Remastered ccmod / SAGE Data/INI and 
     server.close();
     await fs.rm(tmpBase, { recursive: true, force: true });
   }
+});
+
+test('hard engine crash validators and bulk editor caps protect Sight, HP overflow, ROF=0, Speed, Explosion, Verses & SAGE', () => {
+  // 1. Bulk editor clamps Sight strictly to 10 (prevents RA2/YR/TS map-edge shroud crash!)
+  const yrDoc = parseIni(SAMPLE_YR_RULES, { filename: 'rulesmd.ini' });
+  setValue(yrDoc, 'SREF', 'Sight', '8');
+  const yrProfile = getGameProfile('yr');
+  const bulkSight = previewBulkChanges(
+    buildMergedView(yrDoc, null),
+    { sideFilter: 'allies', categories: ['vehicles'], buildableOnly: true, field: 'Sight', mode: 'percent', amount: 200 },
+    yrProfile
+  );
+  assert.equal(bulkSight[0].newValue, '10');
+
+  // 2. Classic validator catches Sight>11, Strength>32767 (RA1), ROF=0, Speed>40, Explosion>6, Verses mismatch, BuildSpeed=0
+  const ra1Doc = parseIni(SAMPLE_RA1_RULES, { filename: 'Rules.ini' });
+  setValue(ra1Doc, '3TNK', 'Sight', '18');
+  setValue(ra1Doc, '3TNK', 'Strength', '50000');
+  setValue(ra1Doc, '3TNK', 'Speed', '55');
+  setValue(ra1Doc, '105mm', 'ROF', '0');
+  setValue(ra1Doc, 'AP', 'Explosion', '9');
+  setValue(ra1Doc, 'AP', 'Verses', '100%,100%');
+  setValue(ra1Doc, 'General', 'BuildSpeed', '0');
+
+  const ra1Issues = validateWorkspace({
+    rulesDoc: ra1Doc,
+    mergedView: buildMergedView(ra1Doc, null),
+    profile: getGameProfile('ra1'),
+  });
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === '3TNK' && i.key === 'Sight' && i.fix?.value === '10'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === '3TNK' && i.key === 'Strength' && i.fix?.value === '32000'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === '3TNK' && i.key === 'Speed'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === '105mm' && i.key === 'ROF' && i.fix?.value === '1'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === 'AP' && i.key === 'Explosion' && i.fix?.value === '4'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === 'AP' && i.key === 'Verses'));
+  assert.ok(ra1Issues.some((i) => i.crashRisk && i.section === 'General' && i.key === 'BuildSpeed'));
+
+  // 3. SAGE validator catches MaxHealth<=0, negative DelayBetweenShots, missing Weapon ref, and unbalanced End
+  const veh = parseSageIni(SAMPLE_SAGE_VEHICLE, 'Data/INI/Object/AmericaVehicle.ini');
+  const wpn = parseSageIni(SAMPLE_SAGE_WEAPON, 'Data/INI/Weapon.ini');
+  const gd = parseSageIni(SAMPLE_SAGE_GAMEDATA, 'Data/INI/GameData.ini');
+  setSageBlockField(veh, 'AmericaTankCrusader', 'MaxHealth', '0');
+  setSageBlockField(wpn, 'CrusaderTankGun', 'DelayBetweenShots', '-10');
+  setSageBlockField(gd, 'GameData', 'MinCameraHeight', '400');
+  const docs = {
+    'Data/INI/Object/AmericaVehicle.ini': veh,
+    'Data/INI/Weapon.ini': wpn,
+    'Data/INI/GameData.ini': gd,
+  };
+  const sageIssues = validateSageWorkspace(docs, indexSageWorkspace(docs, {}));
+  assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'AmericaTankCrusader' && i.key === 'MaxHealth'));
+  assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'CrusaderTankGun' && i.key === 'DelayBetweenShots'));
+  assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'GameData' && i.key === 'MaxCameraHeight'));
 });

@@ -1133,6 +1133,29 @@ export function renderSageDiffView(container, ctx) {
             </tbody></table></div>`
       }
     </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <span>SAGE Crash Validator / Linter (${ctx.validationIssues.length} findings)</span>
+        ${
+          ctx.validationIssues.some((i) => i.fix)
+            ? `<button class="btn btn-sm btn-primary" id="btn-autofix-crash-risks">🛡️ Auto-Fix ${ctx.validationIssues.filter((i) => i.fix).length} Crash Risk${ctx.validationIssues.filter((i) => i.fix).length === 1 ? '' : 's'}</button>`
+            : ''
+        }
+      </div>
+      ${
+        ctx.validationIssues.length === 0
+          ? '<div style="padding:12px;color:#86efac">No "Serious Error" crash risks or invalid references detected!</div>'
+          : `<div class="table-scroll" style="max-height:28vh"><table class="data-table"><thead><tr><th>Severity</th><th>File</th><th>Block</th><th>Details</th></tr></thead><tbody>
+              ${ctx.validationIssues
+                .slice(0, 200)
+                .map(
+                  (iss) => `<tr><td><span class="tag ${iss.severity === 'error' ? 'tag-soviet' : 'tag-aftermath'}">${escapeHtml(iss.severity)}</span></td><td><code>${escapeHtml(iss.file.split('/').pop())}</code></td><td><code>${escapeHtml(iss.section)}</code></td><td class="lint-${iss.severity}">${escapeHtml(iss.message)}</td></tr>`
+                )
+                .join('')}
+            </tbody></table></div>`
+      }
+    </div>
   `;
 
   container.querySelector('#btn-deploy-check')?.addEventListener('click', () => {
@@ -1151,6 +1174,7 @@ export function renderSageDiffView(container, ctx) {
   container.querySelector('#btn-auto-mix-dir')?.addEventListener('click', () => ctx.autoDetectMixDir());
   container.querySelector('#btn-clear-mix-dir')?.addEventListener('click', () => ctx.setMixDir(''));
   container.querySelector('#btn-save-mod-here')?.addEventListener('click', () => ctx.saveMod());
+  container.querySelector('#btn-autofix-crash-risks')?.addEventListener('click', () => ctx.autoFixCrashRisks());
   container.querySelector('#btn-revert-all')?.addEventListener('click', () => ctx.revertAll());
   container.querySelectorAll('[data-load-mod]').forEach((b) => b.addEventListener('click', () => ctx.loadMod(b.dataset.loadMod)));
   container.querySelectorAll('[data-del-mod]').forEach((b) => b.addEventListener('click', () => ctx.deleteMod(b.dataset.delMod)));

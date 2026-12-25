@@ -651,11 +651,14 @@ export function previewBulkChanges(mergedView, config, profile = getGameProfile(
       const roundTo = Math.max(1, parseInt(config.roundTo || 5, 10));
       newNum = Math.max(0, Math.round(newNum / roundTo) * roundTo);
     } else if (field === 'Strength') {
-      newNum = Math.max(1, Math.round(newNum));
+      const maxHp = profile.engine === 'ra1' ? 32000 : 50000;
+      newNum = Math.max(1, Math.min(maxHp, Math.round(newNum)));
     } else if (field === 'Speed') {
-      newNum = Math.max(1, Math.min(60, Math.round(newNum)));
+      const maxSpd = obj.category === 'aircraft' ? 40 : 30;
+      newNum = Math.max(1, Math.min(maxSpd, Math.round(newNum)));
     } else if (field === 'Sight') {
-      newNum = Math.max(0, Math.min(20, Math.round(newNum)));
+      // Hard engine limit: RA1/TS/RA2/YR shroud lookup table crashes above Sight=10..11 near map edges!
+      newNum = Math.max(0, Math.min(10, Math.round(newNum)));
     } else if (field === 'TechLevel') {
       newNum = Math.max(-1, Math.min(15, Math.round(newNum)));
     } else if (field === 'Points') {
@@ -838,6 +841,122 @@ export function validateWorkspace({
       });
     }
 
+    // Hard Engine Crash Checks on Objects
+    const rawCost = mergedView.getValue(obj.code, 'Cost');
+    if (rawCost !== undefined && parseNumber(rawCost, 0) < 0) {
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: sec.entries.get('cost')?.source || profile.primaryFile,
+        section: obj.code,
+        key: 'Cost',
+        message: `CRASH RISK: [${obj.code}] has negative Cost=${rawCost} (credit underflow crash).`,
+        fix: { file: sec.entries.get('cost')?.source || profile.primaryFile, section: obj.code, key: 'Cost', value: '100' },
+      });
+    }
+
+    const rawSight = mergedView.getValue(obj.code, 'Sight');
+    if (rawSight !== undefined) {
+      const sightVal = parseNumber(rawSight, 0);
+      const sightSource = sec.entries.get('sight')?.source || profile.primaryFile;
+      const isStaticVanilla12 =
+        profile.engine !== 'ra1' &&
+        sightVal === 12 &&
+        ['YURI', 'CAMEX01'].includes(obj.code.toUpperCase());
+      const hardCap = profile.engine === 'ra1' ? 10 : 12;
+      if (sightVal > hardCap || (profile.engine !== 'ra1' && sightVal > 11 && obj.speed > 0 && !isStaticVanilla12)) {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: sightSource,
+          section: obj.code,
+          key: 'Sight',
+          message: `CRASH RISK: ${obj.name} [${obj.code}] has Sight=${sightVal} (engine shroud table crashes above 10–11 near map edges!).`,
+          fix: { file: sightSource, section: obj.code, key: 'Sight', value: '10' },
+        });
+      } else if (sightVal > 10 && !isStaticVanilla12) {
+        issues.push({
+          severity: 'warning',
+          crashRisk: true,
+          file: sightSource,
+          section: obj.code,
+          key: 'Sight',
+          message: `${obj.name} [${obj.code}] has Sight=${sightVal} (recommended max is 10 to prevent map-edge shroud crashes).`,
+          fix: { file: sightSource, section: obj.code, key: 'Sight', value: '10' },
+        });
+      }
+    }
+
+    const rawStr = mergedView.getValue(obj.code, 'Strength');
+    if (rawStr !== undefined) {
+      const strVal = parseNumber(rawStr, 1);
+      const strSource = sec.entries.get('strength')?.source || profile.primaryFile;
+      if (strVal <= 0 && obj.category !== 'special') {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: strSource,
+          section: obj.code,
+          key: 'Strength',
+          message: `CRASH RISK: ${obj.name} [${obj.code}] has Strength=${strVal} (must be >= 1).`,
+          fix: { file: strSource, section: obj.code, key: 'Strength', value: '100' },
+        });
+      } else if (profile.engine === 'ra1' && strVal > 32767) {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: strSource,
+          section: obj.code,
+          key: 'Strength',
+          message: `CRASH RISK: ${obj.name} [${obj.code}] Strength=${strVal} overflows RA1 16-bit signed HP limit (32767)!`,
+          fix: { file: strSource, section: obj.code, key: 'Strength', value: '32000' },
+        });
+      }
+    }
+
+    const rawSpd = mergedView.getValue(obj.code, 'Speed');
+    if (rawSpd !== undefined && obj.category !== 'aircraft' && obj.category !== 'special') {
+      const spdVal = parseNumber(rawSpd, 0);
+      const spdSource = sec.entries.get('speed')?.source || profile.primaryFile;
+      if (spdVal > 40) {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: spdSource,
+          section: obj.code,
+          key: 'Speed',
+          message: `CRASH RISK: ${obj.name} [${obj.code}] has ground Speed=${spdVal} (>40 causes cell-skipping & pathfinding freezes).`,
+          fix: { file: spdSource, section: obj.code, key: 'Speed', value: '25' },
+        });
+      }
+    }
+
+    const rawImg = mergedView.getValue(obj.code, 'Image');
+    if (rawImg && rawImg.trim().length > 8) {
+      issues.push({
+        severity: 'warning',
+        file: sec.entries.get('image')?.source || profile.primaryFile,
+        section: obj.code,
+        key: 'Image',
+        message: `[${obj.code}] Image="${rawImg}" exceeds classic 8-character SHP/VXL filename limit.`,
+      });
+    }
+
+    if (profile.engine === 'yr' && obj.buildable && obj.cost > 0) {
+      const rawSoy = mergedView.getValue(obj.code, 'Soylent');
+      if (rawSoy !== undefined && parseNumber(rawSoy, 0) > obj.cost) {
+        const soySource = sec.entries.get('soylent')?.source || profile.primaryFile;
+        issues.push({
+          severity: 'warning',
+          file: soySource,
+          section: obj.code,
+          key: 'Soylent',
+          message: `[${obj.code}] Soylent (${rawSoy}) > Cost (${obj.cost}) creates an infinite-money exploit in Yuri's Grinder.`,
+          fix: { file: soySource, section: obj.code, key: 'Soylent', value: String(obj.cost) },
+        });
+      }
+    }
+
     if (profile.engine === 'ra1' && sec.entries.has('repariable')) {
       issues.push({
         severity: 'info',
@@ -849,7 +968,7 @@ export function validateWorkspace({
     }
   }
 
-  // 2. Validate weapons -> Projectile & Warhead refs
+  // 2. Validate weapons -> Projectile, Warhead refs & hard crash limits (ROF, Speed)
   for (const w of weapons) {
     const sec = mergedView.getSection(w.code);
     for (const refKey of ['Projectile', 'Warhead']) {
@@ -864,6 +983,96 @@ export function validateWorkspace({
         });
       }
     }
+
+    const rawRof = mergedView.getValue(w.code, 'ROF');
+    if (rawRof !== undefined && parseNumber(rawRof, 1) <= 0) {
+      const rofSrc = sec.entries.get('rof')?.source || profile.primaryFile;
+      issues.push({
+        severity: 'error',
+        crashRisk: true,
+        file: rofSrc,
+        section: w.code,
+        key: 'ROF',
+        message: `CRASH RISK: Weapon [${w.code}] has ROF=${rawRof} (0 or negative causes an infinite firing loop / freeze!).`,
+        fix: { file: rofSrc, section: w.code, key: 'ROF', value: '1' },
+      });
+    }
+
+    const rawWSpd = mergedView.getValue(w.code, 'Speed');
+    if (rawWSpd !== undefined) {
+      const wSpd = parseNumber(rawWSpd, 1);
+      const projName = mergedView.getValue(w.code, 'Projectile') || '';
+      const projInviso = projName ? parseBool(mergedView.getValue(projName, 'Inviso'), false) : false;
+      const projDropping = projName ? parseBool(mergedView.getValue(projName, 'Dropping'), false) : false;
+      const projVertical = projName ? parseBool(mergedView.getValue(projName, 'Vertical'), false) : false;
+      const isFloater = parseBool(mergedView.getValue(w.code, 'Floater'), false);
+      if (wSpd < 0 || (wSpd === 0 && !projInviso && !projDropping && !projVertical && !isFloater)) {
+        const spdSrc = sec.entries.get('speed')?.source || profile.primaryFile;
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: spdSrc,
+          section: w.code,
+          key: 'Speed',
+          message: `CRASH RISK: Weapon [${w.code}] has projectile Speed=${rawWSpd} (freezes non-instant projectiles mid-air!).`,
+          fix: { file: spdSrc, section: w.code, key: 'Speed', value: '20' },
+        });
+      }
+    }
+  }
+
+  // 2b. Validate Warheads (RA1 Explosion 0..6 range & Verses count)
+  const { warheads } = indexMergedSections(mergedView, profile);
+  for (const wh of warheads) {
+    const sec = mergedView.getSection(wh.code);
+    if (!sec) continue;
+    if (profile.engine === 'ra1') {
+      const rawExp = mergedView.getValue(wh.code, 'Explosion');
+      if (rawExp !== undefined) {
+        const expNum = parseNumber(rawExp, 0);
+        if (expNum < 0 || expNum > 6) {
+          const expSrc = sec.entries.get('explosion')?.source || profile.primaryFile;
+          issues.push({
+            severity: 'error',
+            crashRisk: true,
+            file: expSrc,
+            section: wh.code,
+            key: 'Explosion',
+            message: `CRASH RISK: Warhead [${wh.code}] has Explosion=${rawExp} (RA1 only supports 0..6!).`,
+            fix: { file: expSrc, section: wh.code, key: 'Explosion', value: '4' },
+          });
+        }
+      }
+    }
+    const rawVerses = mergedView.getValue(wh.code, 'Verses');
+    if (rawVerses) {
+      const parts = rawVerses.split(',').map((s) => s.trim()).filter(Boolean);
+      if (parts.length !== profile.armorTypes.length) {
+        issues.push({
+          severity: 'error',
+          crashRisk: true,
+          file: sec.entries.get('verses')?.source || profile.primaryFile,
+          section: wh.code,
+          key: 'Verses',
+          message: `Warhead [${wh.code}] Verses has ${parts.length} entries (expected ${profile.armorTypes.length} for ${profile.shortName}).`,
+        });
+      }
+    }
+  }
+
+  // 2c. Validate [General] BuildSpeed > 0
+  const rawBuildSpeed = mergedView.getValue('General', 'BuildSpeed');
+  if (rawBuildSpeed !== undefined && parseNumber(rawBuildSpeed, 1) <= 0) {
+    const bsSrc = mergedView.getEntry('General', 'BuildSpeed')?.source || profile.primaryFile;
+    issues.push({
+      severity: 'error',
+      crashRisk: true,
+      file: bsSrc,
+      section: 'General',
+      key: 'BuildSpeed',
+      message: `CRASH RISK: [General] BuildSpeed=${rawBuildSpeed} (<=0 causes division-by-zero / infinite build time!).`,
+      fix: { file: bsSrc, section: 'General', key: 'BuildSpeed', value: '.7' },
+    });
   }
 
   // 3. RA1 AI ratio sum check

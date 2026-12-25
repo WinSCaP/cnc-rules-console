@@ -16,6 +16,7 @@ import {
   setSageBlockField,
   diffSageDocs,
   indexSageWorkspace,
+  validateSageWorkspace,
 } from './sageEngine.js';
 import { getGameProfile } from './gameProfiles.js';
 import { indexMergedSections, validateWorkspace } from './ra1Logic.js';
@@ -199,7 +200,7 @@ function buildContext() {
   const sageIndex = isSage ? indexSageWorkspace(state.docs, state.csfStrings) : null;
   const allDiffs = computeAllDiffs();
   const validationIssues = isSage
-    ? []
+    ? validateSageWorkspace(state.docs, sageIndex)
     : validateWorkspace({
         rulesDoc: state.docs[profile.primaryFile],
         aftermathDoc: profile.overlayFile ? state.docs[profile.overlayFile] : null,
@@ -378,6 +379,27 @@ function buildContext() {
       doc.lines.splice(curBlk.startLine, curBlk.endLine - curBlk.startLine + 1, ...origSlice);
       state.docs[filename] = parseSageIni(serializeSageIni(doc), filename);
       toast(`Reverted ${blockName}`);
+      renderApp();
+    },
+    autoFixCrashRisks() {
+      const fixable = validationIssues.filter((i) => i.fix);
+      if (!fixable.length) {
+        toast('No auto-fixable crash risks found!');
+        return;
+      }
+      pushUndo();
+      let count = 0;
+      for (const iss of fixable) {
+        const f = iss.fix;
+        const doc = state.docs[f.file];
+        if (!doc) continue;
+        if (isSage) {
+          if (setSageBlockField(doc, f.blockName, f.key, f.value)) count++;
+        } else {
+          if (setValue(doc, f.section, f.key, f.value)) count++;
+        }
+      }
+      toast(`Auto-fixed ${count} engine crash / safety issue${count === 1 ? '' : 's'}!`);
       renderApp();
     },
     replaceDoc(filename, newDoc, msg) {
