@@ -1,4 +1,5 @@
 import http from 'node:http';
+import net from 'node:net';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -114,7 +115,17 @@ const GAME_DEFS = [
   },
 ];
 
-function parseArgs(argv) {
+function resolveDefaultHost(env = process.env) {
+  const host = (env.HOST || '').trim();
+  // Shells such as zsh/tcsh export HOST as the machine's hostname rather than a
+  // bind address; only honor env.HOST when it is an explicit IP or localhost.
+  if (host && (net.isIP(host) || host.toLowerCase() === 'localhost')) {
+    return host;
+  }
+  return '127.0.0.1';
+}
+
+export function parseArgs(argv, env = process.env) {
   const localOrig = path.join(__dirname, 'originals');
   const parentOrig = path.join(__dirname, '..', 'originals');
   const originalsRoot = fsSync.existsSync(localOrig)
@@ -123,8 +134,8 @@ function parseArgs(argv) {
       ? parentOrig
       : localOrig;
   const opts = {
-    port: Number(process.env.PORT) || 3410,
-    host: process.env.HOST || '127.0.0.1',
+    port: Number(env.PORT) || 3410,
+    host: resolveDefaultHost(env),
     originalsRoot,
     dirs: {
       ra1: path.join(originalsRoot, 'ra1'),
@@ -136,13 +147,13 @@ function parseArgs(argv) {
       zh: path.join(originalsRoot, 'zh'),
     },
     mixDirs: {
-      ra1: process.env.RA1_MIX_DIR || '',
-      ra1r: process.env.RA1R_MIX_DIR || '',
-      ts: process.env.TS_MIX_DIR || '',
-      ra2: process.env.RA2_MIX_DIR || '',
-      yr: process.env.YR_MIX_DIR || process.env.RA2_MIX_DIR || '',
-      generals: process.env.GENERALS_DIR || '',
-      zh: process.env.ZH_DIR || '',
+      ra1: env.RA1_MIX_DIR || '',
+      ra1r: env.RA1R_MIX_DIR || '',
+      ts: env.TS_MIX_DIR || '',
+      ra2: env.RA2_MIX_DIR || '',
+      yr: env.YR_MIX_DIR || env.RA2_MIX_DIR || '',
+      generals: env.GENERALS_DIR || '',
+      zh: env.ZH_DIR || '',
     },
     modsDir: path.join(__dirname, 'mods'),
     configPath: path.join(__dirname, 'mix-config.json'),

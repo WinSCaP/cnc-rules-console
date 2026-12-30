@@ -44,7 +44,7 @@ import {
   parseRegQueryOutput,
   parseLibraryFoldersVdf,
 } from '../gameLocator.mjs';
-import { createServer } from '../server.mjs';
+import { createServer, parseArgs } from '../server.mjs';
 
 const SAMPLE_RA1_RULES = [
   'RULES.INI',
@@ -801,4 +801,13 @@ test('hard engine crash validators and bulk editor caps protect Sight, HP overfl
   assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'AmericaTankCrusader' && i.key === 'MaxHealth'));
   assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'CrusaderTankGun' && i.key === 'DelayBetweenShots'));
   assert.ok(sageIssues.some((i) => i.crashRisk && i.section === 'GameData' && i.key === 'MaxCameraHeight'));
+});
+
+test('parseArgs ignores non-IP shell HOST hostnames and honors explicit IPs, localhost, and --host', () => {
+  assert.equal(parseArgs(['node', 'server.mjs'], {}).host, '127.0.0.1');
+  assert.equal(parseArgs(['node', 'server.mjs'], { HOST: 'jotunheim' }).host, '127.0.0.1');
+  assert.equal(parseArgs(['node', 'server.mjs'], { HOST: '0.0.0.0' }).host, '0.0.0.0');
+  assert.equal(parseArgs(['node', 'server.mjs'], { HOST: '::1' }).host, '::1');
+  assert.equal(parseArgs(['node', 'server.mjs'], { HOST: 'localhost' }).host, 'localhost');
+  assert.equal(parseArgs(['node', 'server.mjs', '--host', 'my-bind-host'], { HOST: 'jotunheim' }).host, 'my-bind-host');
 });
